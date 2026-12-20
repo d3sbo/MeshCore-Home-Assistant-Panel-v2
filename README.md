@@ -42,13 +42,14 @@ A comprehensive Home Assistant dashboard for [MeshCore](https://meshcore.co.uk/)
 
 ## Security
 
-A cross-site scripting (XSS) vulnerability affecting `adv_name` and other mesh-sourced fields was reported by [Sasha Romijn](https://mxsasha.eu/posts/meshcore-xss-home-assistant/) in March 2026 and assigned CVE-2026-45323. All five HTML map files have been patched as of June 2026:
+A cross-site scripting (XSS) vulnerability affecting `adv_name` and other mesh-sourced fields was reported by [Sasha Romijn](https://mxsasha.eu/posts/meshcore-xss-home-assistant/) in March 2026 and assigned CVE-2026-45323. The five HTML map files were first patched in June 2026, and the remaining `onclick` cases in December 2026:
 
 * Added `escapeHtml()` helper to encode all mesh-sourced data before HTML interpolation
 * Fixed all `bindPopup()`, `innerHTML`, `title` attribute, and `onclick` handler injection points
 * Removed the broken partial escape (single-quote-only regex) that was previously present
+* December 2026: `meshcore_nodemap.html`, `meshcore_heatmap_playback.html` and `meshcore_directlinks_playback.html` still placed escaped node names inside `onclick` code, where HTML escaping gives no protection. Names are now read from a `data-` attribute instead
 
-If you are running an older version of the HTML files, update immediately. The vulnerability allows anyone within radio range of any repeater in your mesh to inject arbitrary HTML/JavaScript into your HA dashboard session.
+If your HTML files are older than December 2026, update immediately. The vulnerability allows anyone within radio range of any repeater in your mesh to inject arbitrary HTML/JavaScript into your HA dashboard session.
 
 ## Requirements
 
@@ -344,11 +345,23 @@ To test the greeter is working:
 
 ### meshcore_cleanup.py
 
-Default is 30 days. Edit line 25:
+Configure via `apps.yaml`:
 
-```python
-threshold_days = 30
+```yaml
+meshcore_cleanup:
+  module: meshcore_cleanup
+  class: MeshCoreCleanup
+  cleanup_time: "03:00:00"  # Daily run time
+  threshold_days: 30        # Remove companion contacts not heard for this long
+  discovered_days: 30       # Same, for discovered-only contacts (defaults to threshold_days)
+  dry_run: true             # Only log what would be removed
 ```
+
+`dry_run` defaults to `false`. Start with `true`, check the AppDaemon log, then set it to `false`. Clearing discovered contacts uses a service from meshcore-ha 3.x.
+
+### Random-name filter
+
+`meshcore_hops` and `meshcore_paths` skip channel senders whose names look randomly generated, such as `LCS4SO0V`. This is on by default. If real users are being skipped, set `ignore_random_senders: false` on both apps in `apps.yaml`.
 
 ### meshcore_snapshot_recorder.py
 
@@ -356,6 +369,9 @@ Default settings:
 - **24 hours** of rolling history
 - **288 snapshots** maximum (5-minute intervals)
 - Snapshots only saved when data changes
+- Links older than 24 hours are left out (change with `max_link_age_hours` in `apps.yaml`)
+
+Update `meshcore_snapshot_recorder.py` and `meshcore_directlinks_playback.html` together: the history file uses a more compact format that older versions of the page cannot read.
 
 ## Playback Feature
 

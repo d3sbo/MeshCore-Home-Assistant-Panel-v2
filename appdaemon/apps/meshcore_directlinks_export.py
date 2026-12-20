@@ -21,6 +21,10 @@ class MeshCoreDirectLinksExport(hass.Hass):
         # Debounce timer for export
         self._export_timer = None
 
+        # The 7-day persistence file is large; save it at most this often
+        self.persist_interval = int(self.args.get("persist_interval", 60))
+        self._last_persist = 0
+
         # Export on startup
         self.run_in(self.export_directlinks_data, 20)
 
@@ -85,7 +89,8 @@ class MeshCoreDirectLinksExport(hass.Hass):
     def _schedule_export(self):
         """Debounce export - waits 5s after last activity before running"""
         try:
-            if self._export_timer is not None:
+            # Only cancel if it hasn't fired yet (avoids "Invalid callback handle" warnings)
+            if self._export_timer is not None and self.timer_running(self._export_timer):
                 self.cancel_timer(self._export_timer)
         except Exception:
             pass
@@ -99,6 +104,15 @@ class MeshCoreDirectLinksExport(hass.Hass):
     # Persistence
     # -------------------------------------------------------------------------
 
+    def _write_json_atomic(self, path, data):
+        """Write JSON to a temp file then swap it in, so a reader (e.g. the
+        snapshot recorder) can never open a half-written file"""
+        text = json.dumps(data, separators=(",", ":"))
+        tmp_path = path + ".tmp"
+        with open(tmp_path, 'w') as f:
+            f.write(text)
+        os.replace(tmp_path, path)
+
     def load_persisted_data(self):
         try:
             if os.path.exists(self.persistence_file):
@@ -110,7 +124,9 @@ class MeshCoreDirectLinksExport(hass.Hass):
             self.log(f"Error loading persisted data: {e}", level="WARNING")
             self.direct_links = {}
 
-    def save_persisted_data(self):
+    def save_persisted_data(self, force=False):
+        if not force and (time.time() - self._last_persist) < self.persist_interval:
+            return
         try:
             now_ts = time.time()
             max_age = 7 * 24 * 3600
@@ -128,8 +144,8 @@ class MeshCoreDirectLinksExport(hass.Hass):
                 "saved_at": now_ts,
                 "saved_at_formatted": datetime.now().isoformat()
             }
-            with open(self.persistence_file, 'w') as f:
-                json.dump(data, f, indent=2)
+            self._write_json_atomic(self.persistence_file, data)
+            self._last_persist = now_ts
         except Exception as e:
             self.log(f"Error saving persisted data: {e}", level="ERROR")
 
@@ -156,9 +172,12 @@ class MeshCoreDirectLinksExport(hass.Hass):
         except Exception:
             return 168.0 * 3600  # 7 days default
 
-    def get_node_info(self, pubkey_prefix, all_states):
-        """Get node coordinates and info from contact sensors"""
-        matches = []
+    def build_node_lookup(self, all_states):
+        """Build a prefix -> node info lookup from the contact sensors, ONCE per export.
+        Keyed by every even prefix length so 1-, 2- and 3-byte path hashes all match.
+        Same choice as before where prefixes collide: repeaters first, then newest advert.
+        (Previously every link scanned every HA state twice.)"""
+        lookup = {}
         for entity_id, state_data in all_states.items():
             if not entity_id.startswith("binary_sensor.meshcore_"):
                 continue
@@ -166,7 +185,7 @@ class MeshCoreDirectLinksExport(hass.Hass):
             if not attrs.get("pubkey_prefix") or not attrs.get("last_advert"):
                 continue
             pubkey = attrs.get("pubkey_prefix", "").lower()
-            if not pubkey or not pubkey.startswith(pubkey_prefix):
+            if not pubkey:
                 continue
             lat = attrs.get("adv_lat") or attrs.get("latitude")
             lon = attrs.get("adv_lon") or attrs.get("longitude")
@@ -175,21 +194,21 @@ class MeshCoreDirectLinksExport(hass.Hass):
             name = attrs.get("adv_name") or attrs.get("friendly_name", "").replace(" Contact", "")
             node_type = attrs.get("node_type_str", "Unknown").lower()
             last_advert = self.normalize_timestamp(attrs.get("last_advert", 0) or 0)
-            matches.append({"name": name, "lat": float(lat), "lon": float(lon),
-                            "pubkey": pubkey, "node_type": node_type, "last_advert": last_advert})
+            entry = {"name": name, "lat": float(lat), "lon": float(lon),
+                     "pubkey": pubkey, "node_type": node_type, "last_advert": last_advert}
+            for length in range(2, len(pubkey) + 1, 2):
+                key = pubkey[:length]
+                existing = lookup.get(key)
+                if existing is None or self._better_match(entry, existing):
+                    lookup[key] = entry
+        return lookup
 
-        if not matches:
-            return None
-        if len(matches) == 1:
-            return matches[0]
-
-        repeaters = [m for m in matches if "repeater" in m["node_type"]]
-        if repeaters:
-            repeaters.sort(key=lambda x: x["last_advert"], reverse=True)
-            return repeaters[0]
-
-        matches.sort(key=lambda x: x["last_advert"], reverse=True)
-        return matches[0]
+    def _better_match(self, new, old):
+        new_rep = "repeater" in new["node_type"]
+        old_rep = "repeater" in old["node_type"]
+        if new_rep != old_rep:
+            return new_rep
+        return new["last_advert"] > old["last_advert"]
 
     def export_directlinks_data(self, *args, **kwargs):
         """Export direct links data to JSON file"""
@@ -198,11 +217,12 @@ class MeshCoreDirectLinksExport(hass.Hass):
             now_ts = time.time()
             threshold_sec = self.get_threshold_seconds()
 
+            lookup = self.build_node_lookup(all_states)
             node_data = {}
-            link_data = []
+            links_by_key = {}
 
             for node_a_prefix, connections in self.direct_links.items():
-                node_a_info = self.get_node_info(node_a_prefix, all_states)
+                node_a_info = lookup.get(node_a_prefix)
                 if not node_a_info:
                     continue
 
@@ -210,7 +230,7 @@ class MeshCoreDirectLinksExport(hass.Hass):
                     if (now_ts - link_info.get("last_seen", 0)) > threshold_sec:
                         continue
 
-                    node_b_info = self.get_node_info(node_b_prefix, all_states)
+                    node_b_info = lookup.get(node_b_prefix)
                     if not node_b_info:
                         continue
 
@@ -225,15 +245,11 @@ class MeshCoreDirectLinksExport(hass.Hass):
                     node_data[node_a_info["pubkey"]]["link_count"] += 1
 
                     link_key = tuple(sorted([node_a_info["pubkey"], node_b_info["pubkey"]]))
-                    link_exists = False
-                    for existing in link_data:
-                        if tuple(sorted([existing["from_pubkey"], existing["to_pubkey"]])) == link_key:
-                            existing["count"] = max(existing["count"], link_info.get("count", 1))
-                            link_exists = True
-                            break
-
-                    if not link_exists:
-                        link_data.append({
+                    existing = links_by_key.get(link_key)
+                    if existing is not None:
+                        existing["count"] = max(existing["count"], link_info.get("count", 1))
+                    else:
+                        links_by_key[link_key] = {
                             "from_pubkey": node_a_info["pubkey"],
                             "from_name": node_a_info["name"],
                             "from_lat": node_a_info["lat"],
@@ -243,7 +259,9 @@ class MeshCoreDirectLinksExport(hass.Hass):
                             "to_lat": node_b_info["lat"],
                             "to_lon": node_b_info["lon"],
                             "count": link_info.get("count", 1)
-                        })
+                        }
+
+            link_data = list(links_by_key.values())
 
             nodes_list = sorted(
                 [{"name": v["name"], "lat": v["lat"], "lon": v["lon"],
@@ -258,15 +276,14 @@ class MeshCoreDirectLinksExport(hass.Hass):
                 threshold_hours = 168.0
 
             output_path = "/homeassistant/www/meshcore_directlinks_data.json"
-            with open(output_path, 'w') as f:
-                json.dump({
-                    "threshold_hours": threshold_hours,
-                    "node_count": len(nodes_list),
-                    "link_count": len(link_data),
-                    "updated": time.time(),
-                    "nodes": nodes_list,
-                    "links": link_data
-                }, f, indent=2)
+            self._write_json_atomic(output_path, {
+                "threshold_hours": threshold_hours,
+                "node_count": len(nodes_list),
+                "link_count": len(link_data),
+                "updated": time.time(),
+                "nodes": nodes_list,
+                "links": link_data
+            })
 
             self.save_persisted_data()
             self.log(f"Exported {len(nodes_list)} nodes, {len(link_data)} direct links (threshold: {threshold_hours}h)")

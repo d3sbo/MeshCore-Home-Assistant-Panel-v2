@@ -4,21 +4,32 @@
 meshcore_hops:
   module: meshcore_hops
   class: MeshCoreHops
+  # Skip channel senders with random-looking names (default true).
+  # Set to false if real users on your mesh are being skipped.
+  ignore_random_senders: true
 
 meshcore_paths:
   module: meshcore_paths
   class: MeshCorePathMap
   my_pubkey: "first 12 characters"
+  ignore_random_senders: true
+  hop_marker_days: 7    # show markers for nodes used in the last N days
+  hop_prune_days: 30    # forget nodes not used for N days
 
 meshcore_cleanup:
   module: meshcore_cleanup
   class: MeshCoreCleanup
+  cleanup_time: "03:00:00"
+  threshold_days: 30    # contacts stored on your companion
+  discovered_days: 30   # discovered-only contacts
+  dry_run: true         # only logs what would be removed; set to false to remove
 
 meshcore_greeter:
   module: meshcore_greeter
   class: MeshCoreGreeter
   my_name: "your repeater"
   hops_distant: 5
+  retry_minutes: 10     # wait before retrying a greeting that failed to send
 
 meshcore_heatmap_export:
   module: meshcore_heatmap_export
@@ -31,6 +42,12 @@ meshcore_nodemap_export:
 meshcore_directlinks_export:
   module: meshcore_directlinks_export
   class: MeshCoreDirectLinksExport
+
+# Needed for the two playback maps
+meshcore_snapshot_recorder:
+  module: meshcore_snapshot_recorder
+  class: MeshCoreSnapshotRecorder
+  max_link_age_hours: 24  # leave links older than this out of snapshots
 
 meshcore_map_config:
   module: meshcore_map_config

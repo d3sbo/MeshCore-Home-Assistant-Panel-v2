@@ -204,24 +204,68 @@
     let snapshots = [], isPlaying = false, playbackIndex = 0, playbackInterval = null, liveMode = true;
     const PLAYBACK_SPEED = 400;
 
-    function loadSnapshots() {
-      fetch('/local/meshcore_directlinks_history.json?t=' + Date.now())
+    // The full history is large, so it is only downloaded when playback is
+    // used. Every 30s the page checks the small _meta file instead, and
+    // re-downloads the history only if it changed while in playback.
+    let historyVersion = null, latestVersion = null, historyLoading = null, metaCount = 0;
+
+    function ensureHistory() {
+      if (historyVersion !== null && historyVersion === latestVersion) return Promise.resolve();
+      if (historyLoading) return historyLoading;
+      historyLoading = fetch('/local/meshcore_directlinks_history.json?t=' + Date.now())
         .then(r => r.json())
         .then(data => {
           if (data.snapshots && Array.isArray(data.snapshots)) {
             snapshots = data.snapshots;
+            historyVersion = data.version || 0;
+            if (latestVersion === null) latestVersion = historyVersion;
+            if (playbackIndex >= snapshots.length) playbackIndex = snapshots.length - 1;
             updateSnapshotCount();
           }
         })
-        .catch(e => {});
+        .catch(e => {})
+        .finally(() => { historyLoading = null; });
+      return historyLoading;
+    }
+
+    function loadSnapshots() {
+      fetch('/local/meshcore_directlinks_history_meta.json?t=' + Date.now())
+        .then(r => { if (!r.ok) throw new Error('no meta'); return r.json(); })
+        .then(meta => {
+          latestVersion = meta.version;
+          metaCount = meta.count || 0;
+          updateSnapshotCount();
+          // Refresh the loaded history only while someone is using playback
+          if (!liveMode && !isPlaying && historyVersion !== null && historyVersion !== latestVersion) ensureHistory();
+        })
+        .catch(e => {
+          // No meta file yet (recorder not updated) - fall back to one full load
+          if (historyVersion === null) ensureHistory();
+        });
     }
 
     function updateSnapshotCount() {
-      document.getElementById('snapshot-count').textContent = snapshots.length;
-      document.getElementById('timeline').max = Math.max(0, snapshots.length - 1);
-      if (liveMode && snapshots.length > 0) {
-        document.getElementById('timeline').value = snapshots.length - 1;
+      const count = snapshots.length || metaCount;
+      document.getElementById('snapshot-count').textContent = count;
+      document.getElementById('timeline').max = Math.max(0, count - 1);
+      if (liveMode && count > 0) {
+        document.getElementById('timeline').value = count - 1;
       }
+    }
+
+    // Compact links are [from_index, to_index, count, last_seen]; expand them
+    // to the object shape the drawing code uses (old snapshots pass through)
+    function expandLinks(snapshot) {
+      if (snapshot._expanded) return snapshot._expanded;
+      const nodes = snapshot.nodes || [];
+      snapshot._expanded = (snapshot.links || []).map(l => {
+        if (!Array.isArray(l)) return l;
+        const a = nodes[l[0]] || {}, b = nodes[l[1]] || {};
+        return { from_name: a.name, from_lat: a.lat, from_lon: a.lon,
+                 to_name: b.name, to_lat: b.lat, to_lon: b.lon,
+                 count: l[2], last_seen: l[3] };
+      });
+      return snapshot._expanded;
     }
 
     function formatTime(ts) {
@@ -230,15 +274,27 @@
     }
 
     document.getElementById('btn-play').addEventListener('click', function() {
-      if (snapshots.length === 0) return;
       if (isPlaying) {
         isPlaying = false;
         clearInterval(playbackInterval);
         this.textContent = '▶️';
+        return;
+      }
+      const btn = this;
+      btn.textContent = '⏳';
+      ensureHistory().then(() => { btn.textContent = '▶️'; startPlayback(btn); });
+    });
+
+    function startPlayback(btn) {
+      if (snapshots.length === 0) return;
+      if (isPlaying) {
+        isPlaying = false;
+        clearInterval(playbackInterval);
+        btn.textContent = '▶️';
       } else {
         isPlaying = true;
         liveMode = false;
-        this.textContent = '⏸️';
+        btn.textContent = '⏸️';
         document.getElementById('btn-live').classList.remove('live');
         document.getElementById('playback-time').classList.remove('live');
         if (playbackIndex >= snapshots.length - 1) playbackIndex = 0;
@@ -254,7 +310,7 @@
           displaySnapshot(playbackIndex);
         }, PLAYBACK_SPEED);
       }
-    });
+    }
 
     document.getElementById('btn-live').addEventListener('click', goLive);
 
@@ -272,6 +328,19 @@
     }
 
     document.getElementById('timeline').addEventListener('input', function() {
+      const slider = this;
+      if (historyVersion === null) {
+        // First use of playback - download the history, then show the snapshot
+        liveMode = false;
+        document.getElementById('playback-time').classList.remove('live');
+        document.getElementById('playback-time').textContent = 'Loading…';
+        ensureHistory().then(() => { if (snapshots.length) showTimelineSnapshot(slider); });
+        return;
+      }
+      showTimelineSnapshot(slider);
+    });
+
+    function showTimelineSnapshot(slider) {
       if (snapshots.length === 0) return;
       liveMode = false;
       isPlaying = false;
@@ -279,9 +348,9 @@
       document.getElementById('btn-play').textContent = '▶️';
       document.getElementById('btn-live').classList.remove('live');
       document.getElementById('playback-time').classList.remove('live');
-      playbackIndex = parseInt(this.value);
+      playbackIndex = Math.min(parseInt(slider.value), snapshots.length - 1);
       displaySnapshot(playbackIndex);
-    });
+    }
 
     // Get threshold from Home Assistant (read from live data file)
     let currentThresholdHours = 4; // Default for live mode
@@ -346,10 +415,11 @@
       const snapshotTime = snapshot.timestamp;
       
       // Store ALL links from snapshot for highlighting
-      allSnapshotLinks = snapshot.links || [];
+      const links = expandLinks(snapshot);
+      allSnapshotLinks = links;
       
       // Filter nodes by playback threshold setting
-      const filtered = filterNodesByThreshold(snapshot.nodes || [], snapshot.links || [], snapshotTime);
+      const filtered = filterNodesByThreshold(snapshot.nodes || [], links, snapshotTime);
       nodeData = filtered.nodes;
       linkData = filtered.links;
       
@@ -427,7 +497,7 @@
       const sortedNodes = [...nodeData].sort((a, b) => b.link_count - a.link_count);
       nodeList.innerHTML = sortedNodes.map(node => {
         const color = getColor(node.link_count / maxLinks);
-        return `<div class="node-item" data-node-name="${escapeHtml(node.name)}" onclick="highlightNodeLinks('${escapeHtml(node.name)}')"><div class="node-dot" style="background:${color};"></div><span class="node-name" title="${escapeHtml(node.name)}">${escapeHtml(node.name)}</span><span class="node-count">${node.link_count}</span></div>`;
+        return `<div class="node-item" data-node-name="${escapeHtml(node.name)}" onclick="highlightNodeLinks(this.dataset.nodeName)"><div class="node-dot" style="background:${color};"></div><span class="node-name" title="${escapeHtml(node.name)}">${escapeHtml(node.name)}</span><span class="node-count">${node.link_count}</span></div>`;
       }).join('');
 
       if (fitBounds && nodeData.length > 1) map.fitBounds(L.latLngBounds(nodeData.map(d => [d.lat, d.lon])), { padding: [50, 50] });

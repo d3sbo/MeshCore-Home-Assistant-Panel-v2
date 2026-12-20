@@ -6,6 +6,23 @@ import re
 import unicodedata
 from datetime import datetime
 
+# Senders with random-looking names (e.g. "QY,DTT#7", ")1J2DK(Q", "LCS4SO0V") -
+# a bot/fuzzer flooding the Public channel. A name counts as random when it is
+# 7-10 chars, has no lowercase letters and no spaces, and either contains an
+# unusual symbol (_ - . don't count), or is exactly 8 chars with 2+ digits.
+_SPAM_SYMBOLS = set(",#%<>*+/$=()!?&@^~|;:[]{}\\'\"`")
+
+
+def looks_random_name(name):
+    n = (name or "").strip()
+    if not 7 <= len(n) <= 10:
+        return False
+    if any(c.islower() or c.isspace() for c in n):
+        return False
+    if any(c in _SPAM_SYMBOLS for c in n):
+        return True
+    return len(n) == 8 and sum(c.isdigit() for c in n) >= 2
+
 class MeshCorePathMap(hass.Hass):
     """
     Creates device_tracker entities that trace message paths.
@@ -35,6 +52,17 @@ class MeshCorePathMap(hass.Hass):
         self.hop_nodes_used = {}
 
         self._hop_marker_timer = None
+
+        # Ignore channel senders with random-looking names (see looks_random_name)
+        self.ignore_random_senders = bool(self.args.get("ignore_random_senders", True))
+
+        # Hop nodes touched since the last marker update - only these get re-written
+        self._dirty_hop_keys = set()
+        self._uses_since_save = 0
+        # Markers are only kept for nodes used in the last N days; older nodes are
+        # dropped from the persistence file after M days
+        self.hop_marker_days = float(self.args.get("hop_marker_days", 7))
+        self.hop_prune_days = float(self.args.get("hop_prune_days", 30))
 
         self.load_persisted_data()
 
@@ -76,6 +104,9 @@ class MeshCorePathMap(hass.Hass):
                 return
 
             sender_name = text.split(": ", 1)[0]
+            if self.ignore_random_senders and looks_random_name(sender_name):
+                self.log(f"Ignoring path from random-looking sender '{sender_name}'", level="DEBUG")
+                return
             channel_idx = decrypted.get("channel_idx", 0)
             msg_timestamp = decrypted.get("timestamp", 0)
             cache_key = f"{channel_idx}_{msg_timestamp}_{sender_name}"
@@ -122,17 +153,19 @@ class MeshCorePathMap(hass.Hass):
             path_nodes = entry["path_nodes"]
             sender_name = entry["sender_name"]
 
-            self.log(f"Path check: {sender_name} - path_nodes={path_nodes}")
-
             path_coords = []
+            missing = []
             for node_prefix in path_nodes:
                 node_coords = self.get_node_coords(node_prefix)
                 if node_coords:
                     path_coords.append(node_coords)
-                    self.log(f"  Found coords for node {node_prefix}: {node_coords['name']}")
+                    self.log(f"  Found coords for node {node_prefix}: {node_coords['name']}", level="DEBUG")
                     self.track_hop_node(node_prefix, node_coords)
                 else:
-                    self.log(f"  No coords for node {node_prefix}")
+                    missing.append(node_prefix)
+
+            self.log(f"Path check: {sender_name} - {len(path_coords)}/{len(path_nodes)} nodes located"
+                     + (f", no coords for {', '.join(missing)}" if missing else ""))
 
             self.drawn_paths[cache_key]["drawn_at"] = time.time()
 
@@ -156,7 +189,8 @@ class MeshCorePathMap(hass.Hass):
     def _schedule_hop_marker_update(self):
         """Debounce hop marker updates"""
         try:
-            if self._hop_marker_timer is not None:
+            # Only cancel if it hasn't fired yet (avoids "Invalid callback handle" warnings)
+            if self._hop_marker_timer is not None and self.timer_running(self._hop_marker_timer):
                 self.cancel_timer(self._hop_marker_timer)
         except Exception:
             pass
@@ -185,13 +219,27 @@ class MeshCorePathMap(hass.Hass):
 
     def save_persisted_data(self, kwargs=None):
         try:
+            # Drop hop nodes not used for hop_prune_days
+            cutoff = time.time() - self.hop_prune_days * 86400
+            before = len(self.hop_nodes_used)
+            self.hop_nodes_used = {k: v for k, v in self.hop_nodes_used.items()
+                                   if (v.get("last_used") or 0) >= cutoff}
+            pruned = before - len(self.hop_nodes_used)
+            if pruned:
+                self.log(f"Pruned {pruned} hop nodes not used in {self.hop_prune_days:g} days")
+
             data = {
                 "hop_nodes_used": self.hop_nodes_used,
                 "saved_at": time.time(),
                 "saved_at_formatted": datetime.now().isoformat()
             }
-            with open(self.persistence_file, 'w') as f:
-                json.dump(data, f, indent=2)
+            # Temp file + swap: the snapshot recorder reads this file, and must
+            # never see it half-written
+            text = json.dumps(data, separators=(",", ":"))
+            tmp_path = self.persistence_file + ".tmp"
+            with open(tmp_path, 'w') as f:
+                f.write(text)
+            os.replace(tmp_path, self.persistence_file)
             self.log(f"Saved {len(self.hop_nodes_used)} hop nodes to persistence file")
         except Exception as e:
             self.log(f"Error saving persisted data: {e}", level="ERROR")
@@ -241,7 +289,7 @@ class MeshCorePathMap(hass.Hass):
         lower_key = pubkey_prefix.lower()
 
         if self.my_coords and self.my_repeater_pubkey.lower().startswith(lower_key):
-            self.log(f"    Node {pubkey_prefix} matched my repeater")
+            self.log(f"    Node {pubkey_prefix} matched my repeater", level="DEBUG")
             return self.my_coords
 
         matches = []
@@ -258,7 +306,7 @@ class MeshCorePathMap(hass.Hass):
             def distance_to_me(node):
                 return (node["lat"] - self.my_coords["lat"]) ** 2 + (node["lon"] - self.my_coords["lon"]) ** 2
             matches.sort(key=distance_to_me)
-            self.log(f"    Node {pubkey_prefix} had {len(matches)} matches, picked closest: {matches[0]['name']}")
+            self.log(f"    Node {pubkey_prefix} had {len(matches)} matches, picked closest: {matches[0]['name']}", level="DEBUG")
 
         return matches[0]
 
@@ -274,8 +322,10 @@ class MeshCorePathMap(hass.Hass):
         else:
             self.hop_nodes_used[key] = {"coords": coords, "last_used": time.time(), "use_count": 1}
 
-        total = sum(h.get("use_count", 0) for h in self.hop_nodes_used.values())
-        if total % 10 == 0:
+        self._dirty_hop_keys.add(key)
+        self._uses_since_save += 1
+        if self._uses_since_save >= 10:
+            self._uses_since_save = 0
             self.save_persisted_data()
 
     def restore_hop_markers(self, kwargs=None):
@@ -283,29 +333,44 @@ class MeshCorePathMap(hass.Hass):
             if not self.hop_nodes_used:
                 self.log("No hop nodes to restore")
                 return
-            self.log(f"Restoring {len(self.hop_nodes_used)} hop node markers...")
-            nodes_by_name = self._group_nodes_by_name(self.hop_nodes_used)
-            for safe_name, nodes in nodes_by_name.items():
-                needs_dis = self._needs_disambiguation(nodes)
-                for pubkey, data, coords in nodes:
-                    eid = f"device_tracker.meshcore_hop_{safe_name}_{pubkey[:6]}" if needs_dis else f"device_tracker.meshcore_hop_{safe_name}"
-                    self._set_hop_entity(eid, coords, data)
-            self.log(f"Restored {len(self.hop_nodes_used)} hop node markers")
+            recent = self._recent_hop_nodes()
+            self.log(f"Restoring {len(recent)} hop node markers "
+                     f"(used in last {self.hop_marker_days:g} days, of {len(self.hop_nodes_used)} known)...")
+            count = self._write_hop_markers(recent, only_keys=None)
+            self.log(f"Restored {count} hop node markers")
             self.update_entity_sensors()
         except Exception as e:
             self.log(f"Error restoring hop markers: {e}", level="ERROR")
 
     def update_hop_node_markers(self):
+        """Re-write markers only for hop nodes used since the last update"""
         try:
-            nodes_by_name = self._group_nodes_by_name(self.hop_nodes_used)
-            for safe_name, nodes in nodes_by_name.items():
-                needs_dis = self._needs_disambiguation(nodes)
-                for pubkey, data, coords in nodes:
-                    eid = f"device_tracker.meshcore_hop_{safe_name}_{pubkey[:6]}" if needs_dis else f"device_tracker.meshcore_hop_{safe_name}"
-                    self._set_hop_entity(eid, coords, data)
+            dirty = self._dirty_hop_keys
+            self._dirty_hop_keys = set()
+            if dirty:
+                self._write_hop_markers(self._recent_hop_nodes(), only_keys=dirty)
             self.update_hop_entities_sensor()
         except Exception as e:
             self.log(f"Error updating hop node markers: {e}", level="ERROR")
+
+    def _recent_hop_nodes(self):
+        cutoff = time.time() - self.hop_marker_days * 86400
+        return {k: v for k, v in self.hop_nodes_used.items() if (v.get("last_used") or 0) >= cutoff}
+
+    def _write_hop_markers(self, hop_nodes, only_keys=None):
+        """Set device_tracker markers. Name grouping is worked out across all of
+        hop_nodes (so entity IDs stay consistent), but only keys in only_keys
+        are written when given."""
+        written = 0
+        for safe_name, nodes in self._group_nodes_by_name(hop_nodes).items():
+            needs_dis = self._needs_disambiguation(nodes)
+            for pubkey, data, coords in nodes:
+                if only_keys is not None and pubkey not in only_keys:
+                    continue
+                eid = f"device_tracker.meshcore_hop_{safe_name}_{pubkey[:6]}" if needs_dis else f"device_tracker.meshcore_hop_{safe_name}"
+                self._set_hop_entity(eid, coords, data)
+                written += 1
+        return written
 
     def _group_nodes_by_name(self, hop_nodes):
         nodes_by_name = {}
@@ -341,8 +406,10 @@ class MeshCorePathMap(hass.Hass):
             icon = "mdi:access-point"
 
         display_name = self._normalize_display_name(coords.get("name", "Unknown"))
+        # check_existence=False: we create these trackers, so "not found" is expected
         self.set_state(
             entity_id,
+            check_existence=False,
             state="home",
             attributes={
                 "friendly_name": f"Hop: {display_name}",
@@ -373,6 +440,7 @@ class MeshCorePathMap(hass.Hass):
             for i, coord in enumerate(path_coords):
                 self.set_state(
                     entity_id,
+                    check_existence=False,
                     state="home",
                     attributes={
                         "friendly_name": f"Path: {display_name}",
@@ -422,6 +490,15 @@ class MeshCorePathMap(hass.Hass):
             now_ts = time.time()
             threshold_sec = self.get_threshold_seconds()
 
+            # sender safe-name -> last_message_time, from the first matching
+            # hops sensor (same pick as the old nested loop, built once)
+            last_msg_by_name = {}
+            for hops_eid, hops_data in all_states.items():
+                if hops_eid.startswith("sensor.meshcore_hops_"):
+                    hops_attrs = (hops_data or {}).get("attributes", {})
+                    last_msg_by_name.setdefault(self._safe_entity_name(hops_attrs.get("sender_name", "")),
+                                                hops_attrs.get("last_message_time", 0))
+
             for entity_id in all_states.keys():
                 if not entity_id.startswith("device_tracker.meshcore_path_"):
                     continue
@@ -429,15 +506,9 @@ class MeshCorePathMap(hass.Hass):
                 if not attrs.get("latitude") or not attrs.get("longitude"):
                     continue
                 safe_name = entity_id.replace("device_tracker.meshcore_path_", "")
-                for hops_eid, hops_data in all_states.items():
-                    if not hops_eid.startswith("sensor.meshcore_hops_"):
-                        continue
-                    hops_attrs = (hops_data or {}).get("attributes", {})
-                    if self._safe_entity_name(hops_attrs.get("sender_name", "")) == safe_name:
-                        last_msg = hops_attrs.get("last_message_time", 0)
-                        if last_msg and (now_ts - last_msg) <= threshold_sec:
-                            path_entities.append(entity_id)
-                        break
+                last_msg = last_msg_by_name.get(safe_name, 0)
+                if last_msg and (now_ts - last_msg) <= threshold_sec:
+                    path_entities.append(entity_id)
 
             self.set_state(
                 "sensor.meshcore_path_entities",
@@ -491,7 +562,9 @@ class MeshCorePathMap(hass.Hass):
     def _safe_entity_name(self, name):
         if not name:
             return "unknown"
-        normalized = unicodedata.normalize('NFKD', name.lower())
+        # Lowercase AFTER normalising - NFKD turns symbols like ™ into "TM",
+        # and entity IDs must be all lowercase
+        normalized = unicodedata.normalize('NFKD', name).lower()
         safe = "".join(c if (c.isalnum() and ord(c) < 128) or c == " " else "" for c in normalized)
         safe = re.sub(r'\s+', '_', safe.strip())
         safe = re.sub(r'_+', '_', safe).strip('_')
