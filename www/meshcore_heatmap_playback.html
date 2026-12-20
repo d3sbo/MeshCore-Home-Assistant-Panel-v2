@@ -413,7 +413,7 @@
       const sortedNodes = [...hopData].sort((a, b) => b.use_count - a.use_count);
       nodeList.innerHTML = sortedNodes.map(node => {
         const color = getColor(node.use_count / maxUses);
-        return `<div class="node-item" data-node-name="${escapeHtml(node.name)}" onclick="highlightNodePaths('${escapeHtml(node.name)}')"><div class="node-dot" style="background:${color};"></div><span class="node-name" title="${escapeHtml(node.name)}">${escapeHtml(node.name)}</span><span class="node-count">${node.use_count}</span></div>`;
+        return `<div class="node-item" data-node-name="${escapeHtml(node.name)}" onclick="highlightNodePaths(this.dataset.nodeName)"><div class="node-dot" style="background:${color};"></div><span class="node-name" title="${escapeHtml(node.name)}">${escapeHtml(node.name)}</span><span class="node-count">${node.use_count}</span></div>`;
       }).join('');
 
       if (fitBounds && hopData.length > 1) map.fitBounds(L.latLngBounds(hopData.map(d => [d.lat, d.lon])), { padding: [50, 50] });

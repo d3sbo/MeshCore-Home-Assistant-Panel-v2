@@ -430,7 +430,7 @@
         return `
           <div class="node-item">
             <span class="node-icon-small">${icon}</span>
-            <span class="node-name" title="${safeName}" onclick="highlightNode('${safeName}', ${node.lat}, ${node.lon})">${safeName}</span>
+            <span class="node-name" title="${safeName}" data-node-name="${safeName}" onclick="highlightNode(this.dataset.nodeName, ${Number(node.lat)}, ${Number(node.lon)})">${safeName}</span>
             <span class="node-age">${ageStr}</span>
           </div>
         `;
