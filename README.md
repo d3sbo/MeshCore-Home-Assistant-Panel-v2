@@ -108,6 +108,7 @@ wget https://raw.githubusercontent.com/d3sbo/MeshCore-Home-Assistant-Panel-v2/ma
 wget https://raw.githubusercontent.com/d3sbo/MeshCore-Home-Assistant-Panel-v2/main/appdaemon/apps/meshcore_directlinks_export.py
 wget https://raw.githubusercontent.com/d3sbo/MeshCore-Home-Assistant-Panel-v2/main/appdaemon/apps/meshcore_snapshot_recorder.py
 wget https://raw.githubusercontent.com/d3sbo/MeshCore-Home-Assistant-Panel-v2/main/appdaemon/apps/meshcore_map_config.py
+wget https://raw.githubusercontent.com/d3sbo/MeshCore-Home-Assistant-Panel-v2/main/appdaemon/apps/meshcore_map.py
 ```
 
 Copy the `.py` files to your AppDaemon apps folder:
@@ -136,6 +137,7 @@ meshcore_nodemap_export.py    # Node map data export
 meshcore_directlinks_export.py # Direct links data export
 meshcore_snapshot_recorder.py  # Playback recording
 meshcore_map_config.py         # Writes CARTO API key config for the maps
+meshcore_map.py                # Lists contacts by type and age
 ```
 
 You can copy files using:
@@ -252,6 +254,10 @@ meshcore_snapshot_recorder:
   module: meshcore_snapshot_recorder
   class: MeshCoreSnapshotRecorder
 
+meshcore_map:
+  module: meshcore_map
+  class: MeshCoreMapEntities
+
 meshcore_map_config:
   module: meshcore_map_config
   class: MeshCoreMapConfig
@@ -302,17 +308,28 @@ Create 3 number helpers with these settings:
 
 | Name | Entity ID | Min | Max | Step | Initial |
 | --- | --- | --- | --- | --- | --- |
-| `meshcore_advert_threshold_hours` | `input_number.meshcore_advert_threshold_hours` | 1 | 720 | 1 | 12 |
-| `meshcore_messages_threshold_hours` | `input_number.meshcore_messages_threshold_hours` | 1 | 720 | 1 | 24 |
-| `meshcore_heatmap_threshold_hours` | `input_number.meshcore_heatmap_threshold_hours` | 1 | 720 | 1 | 168 |
+| `meshcore_advert_threshold_hours` | `input_number.meshcore_advert_threshold_hours` | 0 | 336 | 1 | 12 |
+| `meshcore_messages_threshold_hours` | `input_number.meshcore_messages_threshold_hours` | 1 | 48 | 1 | 24 |
+| `meshcore_heatmap_threshold_hours` | `input_number.meshcore_heatmap_threshold_hours` | 0.5 | 168 | 0.5 | 168 |
 
-#### Dropdown Helper
+#### Dropdown Helpers
 
-Create 1 dropdown helper:
+Create 2 dropdown helpers:
 
 | Name | Entity ID | Options |
 | --- | --- | --- |
 | `meshcore_sort_by` | `input_select.meshcore_sort_by` | `Last Advert`, `Last Message`, `Direct Links` |
+| `meshcore_type` | `input_select.meshcore_type` | `All`, `Client`, `Repeater`, `Room Server` |
+
+`meshcore_type` filters the contacts listed in `sensor.meshcore_map_entities`. The option names must match exactly.
+
+#### Text Helper (optional)
+
+| Name | Entity ID | Min length | Max length |
+| --- | --- | --- | --- |
+| `meshcore_contact_search` | `input_text.meshcore_contact_search` | 0 | 100 |
+
+Only needed if you add your own contact search card. This repo doesn't include one yet.
 
 ### 7. Configure Your Pubkey
 
