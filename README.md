@@ -77,6 +77,8 @@ If you are updating from an older version, follow [Updating from the www version
 * `mushroom-cards` - For styled controls
 * `auto-entities` - For dynamic entity lists
 * `config-template-card` - For template-based cards
+* `multiple-entity-row` - For the recent adverts and messages lists (full page only)
+* `card-mod` - For the list headings (full page only)
 
 ## Installation
 
@@ -329,7 +331,7 @@ Create 2 dropdown helpers:
 | --- | --- | --- | --- |
 | `meshcore_contact_search` | `input_text.meshcore_contact_search` | 0 | 100 |
 
-Only needed if you add your own contact search card. This repo doesn't include one yet.
+Only needed for the contact search on the full page, `dashboards/meshcore_page.yaml`.
 
 ### 7. Configure Your Pubkey
 
@@ -369,7 +371,24 @@ aspect_ratio: "4:3"
 
 If you see a map, the HTML files are working!
 
-See `dashboards/` folder for full dashboard examples.
+Then choose one:
+
+* `dashboards/meshcore_dashboard.yaml` - A single card with just the maps
+* `dashboards/meshcore_page.yaml` - The full page: maps, messaging, contact management and search, overview counts, and recent adverts and messages
+
+**To add the full page:**
+
+1. Install all the HACS cards listed under Requirements and create all the helpers in step 6, including the text helper
+2. Copy `packages/meshcore.yaml` to `/config/packages/`. It creates the sensors for the overview counts. If you don't use packages yet, add this to `configuration.yaml`:
+
+   ```yaml
+   homeassistant:
+     packages: !include_dir_named packages/
+   ```
+3. Restart Home Assistant
+4. Add a new view to your dashboard, open **Edit in YAML** for that view and paste in `dashboards/meshcore_page.yaml`
+
+The messaging and contact controls (`select.meshcore_*` and `text.meshcore_message`) come from the MeshCore integration.
 
 ## Updating from the www version
 

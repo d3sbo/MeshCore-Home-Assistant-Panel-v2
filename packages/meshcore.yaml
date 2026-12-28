@@ -1,0 +1,137 @@
+# Sensors for the overview counts on the MeshCore page.
+# Copy to /config/packages/ (see the README).
+template:
+  - sensor:
+      - name: Meshcore Total Devices
+        unique_id: meshcore_total_devices
+        state: >
+          {{ states.binary_sensor
+             | selectattr('attributes.last_advert', 'defined')
+             | list
+             | count }}
+        icon: mdi:counter
+
+      - name: Meshcore Companions
+        unique_id: meshcore_companions
+        state: >
+          {{ states.binary_sensor
+             | selectattr('attributes.last_advert', 'defined')
+             | selectattr('attributes.type', 'eq', 1)
+             | list
+             | count }}
+        icon: mdi:account-group
+
+      - name: Meshcore Repeaters
+        unique_id: meshcore_repeaters
+        state: >
+          {{ states.binary_sensor
+             | selectattr('attributes.last_advert', 'defined')
+             | selectattr('attributes.type', 'eq', 2)
+             | list
+             | count }}
+        icon: mdi:access-point
+
+      - name: Meshcore Room Servers
+        unique_id: meshcore_room_servers
+        state: >
+          {{ states.binary_sensor
+             | selectattr('attributes.last_advert', 'defined')
+             | selectattr('attributes.type', 'eq', 3)
+             | list
+             | count }}
+        icon: mdi:server
+
+
+
+      - name: "Meshcore Contacts (last 12h)"
+        state: "ok"
+        attributes:
+          entities: >
+            {% set cutoff = now().timestamp() - (12 * 3600) %}
+            {{ states.binary_sensor
+               | selectattr('entity_id','match','^binary_sensor\\.meshcore_.*_.*_contact$')
+               | selectattr('attributes.last_advert','defined')
+               | selectattr('attributes.last_advert','>', cutoff)
+               | map(attribute='entity_id')
+               | list }}
+
+
+      - name: "MeshCore Valid Contacts"
+        unique_id: meshcore_valid_contacts
+        state: >
+          {% set threshold_hrs = states('input_number.meshcore_messages_threshold_hours') | float(12) %}
+          {% set threshold_sec = threshold_hrs * 3600 %}
+          {% set now_ts = as_timestamp(now()) %}
+          {% set selected_type = states('input_select.meshcore_type') %}
+          {% set normalized = {
+            'client': 'client',
+            'meshclient': 'client',
+            'repeater': 'repeater',
+            'meshrepeater': 'repeater',
+            'roomserver': 'room server',
+            'room_server': 'room server',
+            'room-server': 'room server',
+            'roomsrv': 'room server',
+            'rs': 'room server'
+          } %}
+          {% set selected_norm = selected_type|lower %}
+          {% set count = namespace(value=0) %}
+          {% for sensor in states.binary_sensor %}
+            {% if 'meshcore' in sensor.entity_id and '_contact' in sensor.entity_id %}
+              {% set last_advert = sensor.attributes.get('last_advert') %}
+              {% set node_type = sensor.attributes.get('node_type_str') %}
+              {% set lat = sensor.attributes.get('latitude') %}
+              {% set lon = sensor.attributes.get('longitude') %}
+              {% if lat is number and lon is number and not (lat == 0 and lon == 0) %}
+                {% if lat >= -90 and lat <= 90 and lon >= -180 and lon <= 180 %}
+                  {% if last_advert and last_advert is number and (now_ts - last_advert) < threshold_sec %}
+                    {% set raw = node_type|lower|replace(' ', '') %}
+                    {% set node_norm = normalized.get(raw, raw) %}
+                    {% if selected_norm == 'all' or node_norm == selected_norm %}
+                      {% set count.value = count.value + 1 %}
+                    {% endif %}
+                  {% endif %}
+                {% endif %}
+              {% endif %}
+            {% endif %}
+          {% endfor %}
+          {{ count.value }}
+        attributes:
+          entities: >
+            {% set threshold_hrs = states('input_number.meshcore_messages_threshold_hours') | float(12) %}
+            {% set threshold_sec = threshold_hrs * 3600 %}
+            {% set now_ts = as_timestamp(now()) %}
+            {% set selected_type = states('input_select.meshcore_type') %}
+            {% set normalized = {
+              'client': 'client',
+              'meshclient': 'client',
+              'repeater': 'repeater',
+              'meshrepeater': 'repeater',
+              'roomserver': 'room server',
+              'room_server': 'room server',
+              'room-server': 'room server',
+              'roomsrv': 'room server',
+              'rs': 'room server'
+            } %}
+            {% set selected_norm = selected_type|lower %}
+            {% set ns = namespace(entities=[]) %}
+            {% for sensor in states.binary_sensor %}
+              {% if 'meshcore' in sensor.entity_id and '_contact' in sensor.entity_id %}
+                {% set last_advert = sensor.attributes.get('last_advert') %}
+                {% set node_type = sensor.attributes.get('node_type_str') %}
+                {% set lat = sensor.attributes.get('latitude') %}
+                {% set lon = sensor.attributes.get('longitude') %}
+                {% if lat is number and lon is number and not (lat == 0 and lon == 0) %}
+                  {% if lat >= -90 and lat <= 90 and lon >= -180 and lon <= 180 %}
+                    {% if last_advert and last_advert is number and (now_ts - last_advert) < threshold_sec %}
+                      {% set raw = node_type|lower|replace(' ', '') %}
+                      {% set node_norm = normalized.get(raw, raw) %}
+                      {% if selected_norm == 'all' or node_norm == selected_norm %}
+                        {% set ns.entities = ns.entities + [sensor.entity_id] %}
+                      {% endif %}
+                    {% endif %}
+                  {% endif %}
+                {% endif %}
+              {% endif %}
+            {% endfor %}
+            {{ ns.entities }}
