@@ -30,10 +30,27 @@ class MeshCorePathMap(hass.Hass):
     to avoid the sensor cascade that caused ever-growing thread queues.
     """
 
+    def private_file(self, name, *old_dirs):
+        """Path in /homeassistant/meshcore (not served to the web like www is),
+        moving the file there first if it's still in one of old_dirs"""
+        folder = "/homeassistant/meshcore"
+        path = f"{folder}/{name}"
+        for old in (f"{d}/{name}" for d in old_dirs):
+            if os.path.exists(old) and not os.path.exists(path):
+                try:
+                    os.makedirs(folder, exist_ok=True)
+                    os.rename(old, path)
+                    self.log(f"Moved {old} to {path}")
+                except OSError as e:
+                    self.log(f"Could not move {old}, still using it there: {e}", level="WARNING")
+                    return old
+        os.makedirs(folder, exist_ok=True)
+        return path
+
     def initialize(self):
         self.log("MeshCorePathMap initialized")
 
-        self.persistence_file = "/homeassistant/www/meshcore_hops_data.json"
+        self.persistence_file = self.private_file("meshcore_hops_data.json", "/homeassistant/www")
         self.my_repeater_pubkey = self.args.get("my_pubkey", "")
         self.my_coords = None
 

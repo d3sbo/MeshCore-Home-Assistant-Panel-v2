@@ -5,7 +5,7 @@ import time
 class MeshCoreNodeMapExport(hass.Hass):
     """
     Exports all node data to JSON for the node map visualization.
-    Writes to /config/www/meshcore_nodemap_data.json
+    Writes to /config/meshcore/maps/meshcore_nodemap_data.json
     """
 
     def normalize_timestamp(self, ts):
@@ -108,8 +108,8 @@ class MeshCoreNodeMapExport(hass.Hass):
             except:
                 threshold_hours = 12.0
             
-            # Write to www folder with metadata
-            output_path = "/homeassistant/www/meshcore_nodemap_data.json"
+            # Write to the login-protected maps folder with metadata
+            output_path = "/homeassistant/meshcore/maps/meshcore_nodemap_data.json"
             output_data = {
                 "threshold_hours": threshold_hours,
                 "node_count": len(node_data),

@@ -29,6 +29,11 @@ meshcore_greeter:
   class: MeshCoreGreeter
   my_name: "your repeater"
   hops_distant: 5
+  # Only greet people who post on these channels (0 = Public). One number or
+  # several, e.g. 1,2. Remove the line to greet every new contact on Public.
+  greet_channel: 0
+  # Can use {name}, {channel}, {my_name} and {hops}. Keep the quotes.
+  greet_message: "Welcome to {channel} {name}! 👋 Hops: {hops}, from {my_name}"
   retry_minutes: 10     # wait before retrying a greeting that failed to send
 
 meshcore_heatmap_export:

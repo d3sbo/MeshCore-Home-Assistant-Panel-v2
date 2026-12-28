@@ -6,40 +6,98 @@ import time
 from datetime import datetime
 
 
+DEFAULT_MESSAGE = "Welcome to the mesh {name}! 👋 from {my_name}"
+
+
 class MeshCoreGreeter(hass.Hass):
     """
-    Greets new companions/clients on the Public channel when first detected.
+    Greets new companions/clients once.
+
+    With `greet_channel` set in apps.yaml (one or more channel numbers, e.g.
+    1 or 1,2 - 0 = Public), only people heard talking on those channels are
+    greeted, once, on the channel they posted on. Adverts don't say which channels someone has, so a person is
+    greeted when they post there, not when they first appear. Senders who
+    aren't a known contact yet are skipped until they are.
+    Without `greet_channel`, every new contact is greeted on Public.
+
     - Only greets clients/companions (not repeaters, room servers or sensors)
     - Only greets if within `hops_distant` hops (contacts with unknown hops are skipped)
     - Only greets once per device (persisted)
     - If the send fails (meshcore_message_send_failed, e.g. traffic policy),
       the contact is un-marked and retried after `retry_minutes`
+      (with `greet_channel`: the next time they post after that)
 
-    Hop count comes from the contact sensor itself (meshcore-ha 3.x):
+    With `greet_channel`, the hop count is the one on their channel message.
+    Otherwise it comes from the contact sensor itself (meshcore-ha 3.x):
       adv_path_len - hops the contact's last advert took to reach us
       out_path_len - stored route length (-1 = no route, 0 = direct)
     falling back to the sensor.meshcore_hops_* sensors from meshcore_hops.
     """
 
+    def private_file(self, name, *old_dirs):
+        """Path in /homeassistant/meshcore (not served to the web like www is),
+        moving the file there first if it's still in one of old_dirs"""
+        folder = "/homeassistant/meshcore"
+        path = f"{folder}/{name}"
+        for old in (f"{d}/{name}" for d in old_dirs):
+            if os.path.exists(old) and not os.path.exists(path):
+                try:
+                    os.makedirs(folder, exist_ok=True)
+                    os.rename(old, path)
+                    self.log(f"Moved {old} to {path}")
+                except OSError as e:
+                    self.log(f"Could not move {old}, still using it there: {e}", level="WARNING")
+                    return old
+        os.makedirs(folder, exist_ok=True)
+        return path
+
     def initialize(self):
         self.log("MeshCoreGreeter initialized")
 
-        self.greeted_file = "/homeassistant/www/meshcore_greeted.json"
+        # Kept out of www, which Home Assistant serves without a login
+        self.greeted_file = self.private_file("meshcore_greeted.json", "/homeassistant", "/homeassistant/www")
         self.greeted_pubkeys = set()
+        # pubkey -> name, hops, channel, time (only for greetings since this was added)
+        self.greeted_details = {}
         self.load_greeted()
 
         self.max_hops = int(self.args.get("hops_distant", 5))
-        self.greet_channel = 0
+        # No greet_channel = greet every new contact on Public
+        self.channel_only = "greet_channel" in self.args
+        self.greet_channels = [0]
+        if self.channel_only:
+            value = self.args["greet_channel"]
+            try:
+                # Accepts 1, "1,2" or [1, 2]
+                items = value if isinstance(value, list) else str(value).split(",")
+                self.greet_channels = [int(c) for c in items]
+            except (TypeError, ValueError):
+                self.log(f"greet_channel must be channel numbers like 1 or 1,2 - got {value!r} - "
+                         f"greeter disabled", level="ERROR")
+                return
         self.my_name = self.args.get("my_name", "MyRepeater")
         self.retry_minutes = int(self.args.get("retry_minutes", 10))
+
+        # Greeting text; may use {name}, {channel}, {my_name} and {hops}
+        self.greet_message = str(self.args.get("greet_message") or DEFAULT_MESSAGE)
+        try:
+            self.build_message("Test", "Public", 0)
+        except Exception as e:
+            self.log(f"greet_message is not valid ({e!r}) - using the default. "
+                     f"Allowed: {{name}}, {{channel}}, {{my_name}}, {{hops}}", level="ERROR")
+            self.greet_message = DEFAULT_MESSAGE
 
         # Greetings sent but not yet confirmed: pubkey -> {"message", "name", "sent_at"}
         self.pending = {}
         # Failed greetings waiting out the retry delay: pubkey -> failed_at
         self.failed_at = {}
 
-        self.listen_state(self.handle_contact_change, "binary_sensor", attribute="all")
-        self.listen_event(self.handle_new_contact_event, "meshcore_raw_event")
+        if self.channel_only:
+            self.listen_event(self.handle_channel_message, "meshcore_message")
+            self.log(f"Only greeting people who post on channel(s) {self.greet_channels}")
+        else:
+            self.listen_state(self.handle_contact_change, "binary_sensor", attribute="all")
+            self.listen_event(self.handle_new_contact_event, "meshcore_raw_event")
         self.listen_event(self.handle_send_failed, "meshcore_message_send_failed")
         self.listen_event(self.handle_test_event, "meshcore_greeter_test")
 
@@ -56,22 +114,26 @@ class MeshCoreGreeter(hass.Hass):
     def load_greeted(self):
         try:
             if os.path.exists(self.greeted_file):
-                with open(self.greeted_file, 'r') as f:
+                with open(self.greeted_file, 'r', encoding='utf-8') as f:
                     data = json.load(f)
                     self.greeted_pubkeys = set(data.get("greeted", []))
+                    self.greeted_details = data.get("details", {})
         except Exception as e:
             self.log(f"Error loading greeted list: {e}", level="WARNING")
             self.greeted_pubkeys = set()
 
     def save_greeted(self):
         try:
+            # Forget details of anyone no longer on the greeted list
+            self.greeted_details = {k: v for k, v in self.greeted_details.items() if k in self.greeted_pubkeys}
             data = {
+                "details": self.greeted_details,
                 "greeted": list(self.greeted_pubkeys),
                 "count": len(self.greeted_pubkeys),
                 "last_updated": datetime.now().isoformat()
             }
-            with open(self.greeted_file, 'w') as f:
-                json.dump(data, f, indent=2)
+            with open(self.greeted_file, 'w', encoding='utf-8') as f:
+                json.dump(data, f, indent=2, ensure_ascii=False)
         except Exception as e:
             self.log(f"Error saving greeted list: {e}", level="ERROR")
 
@@ -142,6 +204,47 @@ class MeshCoreGreeter(hass.Hass):
             del self.pending[pk]
 
     # -------------------------------------------------------------------------
+    # Channel message handling (greet_channel set)
+    # -------------------------------------------------------------------------
+
+    def handle_channel_message(self, event_name, data, kwargs):
+        """Greet the sender of a message on a greet_channel if they're new"""
+        try:
+            if data.get("message_type") != "channel" or data.get("outgoing"):
+                return
+            channel = self._to_int(data.get("channel_idx"))
+            if channel not in self.greet_channels:
+                return
+
+            name = data.get("sender_name")
+            pubkey = data.get("pubkey_prefix")
+            if not name or not pubkey:
+                self.log(f"{name} posted on channel {channel} but isn't a known contact yet - "
+                         f"not greeting", level="DEBUG")
+                return
+            if pubkey in self.greeted_pubkeys or pubkey in self.pending:
+                return
+
+            # Still in the retry delay after a failed send?
+            failed = self.failed_at.get(pubkey)
+            if failed and time.time() - failed < self.retry_minutes * 60:
+                return
+
+            hops = self._to_int(data.get("hop_count"))
+            if hops is None:
+                return
+            if hops > self.max_hops:
+                self.log(f"{name} is {hops} hops away (>{self.max_hops}), not greeting")
+                return
+
+            self.failed_at.pop(pubkey, None)
+            self.send_greeting(name, pubkey, hops, "channel message", channel,
+                               data.get("channel"))
+
+        except Exception as e:
+            self.log(f"Error handling channel message: {e}", level="ERROR")
+
+    # -------------------------------------------------------------------------
     # Contact sensor handling
     # -------------------------------------------------------------------------
 
@@ -188,7 +291,7 @@ class MeshCoreGreeter(hass.Hass):
                 return
 
             self.failed_at.pop(pubkey, None)
-            self.send_greeting(name, pubkey, hops, source)
+            self.send_greeting(name, pubkey, hops, source, self.greet_channels[0])
 
         except Exception as e:
             self.log(f"Error handling contact change: {e}", level="ERROR")
@@ -238,26 +341,36 @@ class MeshCoreGreeter(hass.Hass):
     # Sending
     # -------------------------------------------------------------------------
 
-    def send_greeting(self, name, pubkey, hops, source):
-        message = f"Welcome to the mesh {name}! 👋 from {self.my_name}"
+    def build_message(self, name, channel_name, hops):
+        return self.greet_message.format(name=name, channel=channel_name, my_name=self.my_name, hops=hops)
+
+    def send_greeting(self, name, pubkey, hops, source, channel, channel_name=None):
+        channel_name = channel_name or ("Public" if channel == 0 else f"channel {channel}")
+        message = self.build_message(name, channel_name, hops)
         try:
             # Mark first to prevent double-greeting; un-marked again if the send fails
             self.greeted_pubkeys.add(pubkey)
+            self.greeted_details[pubkey] = {
+                "name": name,
+                "hops": hops,
+                "channel": channel_name,
+                "greeted_at": datetime.now().isoformat(timespec="seconds")
+            }
             self.save_greeted()
             self.pending[pubkey] = {"message": message, "name": name, "sent_at": time.time()}
 
             self.call_service(
                 "meshcore/send_channel_message",
-                channel_idx=self.greet_channel,
+                channel_idx=channel,
                 message=message
             )
 
-            self.log(f"Greeted {name} ({pubkey}) - {hops} hops ({source}) - on channel {self.greet_channel}")
+            self.log(f"Greeted {name} ({pubkey}) - {hops} hops ({source}) - on channel {channel}")
 
             self.call_service(
                 "notify/persistent_notification",
                 title="🆕 New MeshCore Contact",
-                message=f"**{name}**\nPubkey: {pubkey}\nHops: {hops} ({source})\n\nGreeted on Public channel"
+                message=f"**{name}**\nPubkey: {pubkey}\nHops: {hops} ({source})\n\nGreeted on channel {channel}"
             )
 
         except Exception as e:
@@ -268,18 +381,19 @@ class MeshCoreGreeter(hass.Hass):
             self.failed_at[pubkey] = time.time()
 
     def test_greeting(self, kwargs=None):
+        channel = self.greet_channels[0]
         try:
             test_message = f"Test greeting from {self.my_name}! 👋 This is a test."
             self.call_service(
                 "meshcore/send_channel_message",
-                channel_idx=self.greet_channel,
+                channel_idx=channel,
                 message=test_message
             )
-            self.log(f"Test greeting sent on channel {self.greet_channel}")
+            self.log(f"Test greeting sent on channel {channel}")
             self.call_service(
                 "notify/persistent_notification",
                 title="🧪 Test Greeting Sent",
-                message=f"Test message sent on channel {self.greet_channel}:\n\n{test_message}"
+                message=f"Test message sent on channel {channel}:\n\n{test_message}"
             )
         except Exception as e:
             self.log(f"Error sending test greeting: {e}", level="ERROR")

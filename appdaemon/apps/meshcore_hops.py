@@ -48,11 +48,28 @@ class MeshCoreHops(hass.Hass):
       - files written atomically and compactly; saved on app reload/shutdown
     """
 
+    def private_file(self, name, *old_dirs):
+        """Path in /homeassistant/meshcore (not served to the web like www is),
+        moving the file there first if it's still in one of old_dirs"""
+        folder = "/homeassistant/meshcore"
+        path = f"{folder}/{name}"
+        for old in (f"{d}/{name}" for d in old_dirs):
+            if os.path.exists(old) and not os.path.exists(path):
+                try:
+                    os.makedirs(folder, exist_ok=True)
+                    os.rename(old, path)
+                    self.log(f"Moved {old} to {path}")
+                except OSError as e:
+                    self.log(f"Could not move {old}, still using it there: {e}", level="WARNING")
+                    return old
+        os.makedirs(folder, exist_ok=True)
+        return path
+
     def initialize(self):
         self.log("MeshCoreHops initialized")
 
-        self.persistence_file = "/homeassistant/www/meshcore_last_messages.json"
-        self.sensors_persistence_file = "/homeassistant/www/meshcore_hops_sensors.json"
+        self.persistence_file = self.private_file("meshcore_last_messages.json", "/homeassistant/www")
+        self.sensors_persistence_file = self.private_file("meshcore_hops_sensors.json", "/homeassistant/www")
         self.max_age_sec = int(self.args.get("max_age_days", 7)) * 24 * 3600
         # Ignore channel senders with random-looking names (unless they're a known contact)
         self.ignore_random_senders = bool(self.args.get("ignore_random_senders", True))

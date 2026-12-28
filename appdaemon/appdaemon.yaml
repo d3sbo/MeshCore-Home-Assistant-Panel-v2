@@ -12,6 +12,8 @@ appdaemon:
       token: YOUR_LONG_LIVED_TOKEN_HERE
 http:
   url: http://0.0.0.0:5050
+  static_dirs:
+    meshcore_maps: /homeassistant/meshcore/maps
 admin:
 api:
 hadashboard:

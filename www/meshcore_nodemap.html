@@ -212,7 +212,7 @@
 
     // Dark map tiles — CARTO requires an API key (set carto_api_key in apps.yaml,
     // written to meshcore_map_config.json by the meshcore_map_config app)
-    fetch('/local/meshcore_map_config.json')
+    fetch('meshcore_map_config.json')
       .then(r => r.ok ? r.json() : {})
       .catch(() => ({}))
       .then(cfg => {
@@ -444,7 +444,7 @@
     }
 
     // Load data
-    fetch('/local/meshcore_nodemap_data.json')
+    fetch('meshcore_nodemap_data.json')
       .then(response => response.json())
       .then(data => {
         if (data.nodes && Array.isArray(data.nodes)) {
@@ -462,8 +462,12 @@
 
     // Auto-refresh every 10 seconds
     setInterval(() => {
-      fetch('/local/meshcore_nodemap_data.json?t=' + Date.now())
-        .then(response => response.json())
+      fetch('meshcore_nodemap_data.json?t=' + Date.now())
+        .then(response => {
+          // Login session ran out (e.g. PC was asleep) - reload to renew it
+          if (response.redirected) location.reload();
+          return response.json();
+        })
         .then(data => {
           if (data.nodes && Array.isArray(data.nodes)) {
             const newHash = getDataHash(data.nodes, data.threshold_hours);

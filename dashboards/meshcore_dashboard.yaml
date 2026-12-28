@@ -14,7 +14,7 @@ cards:
         - type: custom:mushroom-number-card
           entity: input_number.meshcore_advert_threshold_hours
         - type: iframe
-          url: /local/meshcore_nodemap.html
+          url: /api/ingress/meshcore_maps/meshcore_nodemap.html
           aspect_ratio: "4:3"
   - type: conditional
     conditions:
@@ -26,7 +26,7 @@ cards:
         - type: custom:mushroom-number-card
           entity: input_number.meshcore_heatmap_threshold_hours
         - type: iframe
-          url: /local/meshcore_heatmap_playback.html
+          url: /api/ingress/meshcore_maps/meshcore_heatmap_playback.html
           aspect_ratio: "4:3"
   - type: conditional
     conditions:
@@ -38,7 +38,7 @@ cards:
         - type: custom:mushroom-number-card
           entity: input_number.meshcore_heatmap_threshold_hours
         - type: iframe
-          url: /local/meshcore_directlinks_playback.html
+          url: /api/ingress/meshcore_maps/meshcore_directlinks_playback.html
           aspect_ratio: "4:3"
 grid_options:
   columns: 24

@@ -132,6 +132,14 @@
     .leaflet-control-attribution { background: rgba(30, 30, 50, 0.8) !important; color: #666 !important; }
     .leaflet-control-attribution a { color: #888 !important; }
   </style>
+  <script>
+    // Login session ran out (e.g. PC was asleep) - reload to renew it
+    const plainFetch = window.fetch.bind(window);
+    window.fetch = (...args) => plainFetch(...args).then(r => {
+      if (r.redirected) location.reload();
+      return r;
+    });
+  </script>
 </head>
 <body>
   <div id="map"></div>
@@ -176,7 +184,7 @@
     const map = L.map('map', { center: [52.3, 0], zoom: 9, zoomControl: true, zoomSnap: 0.25, zoomDelta: 0.5, wheelPxPerZoomLevel: 120 });
     // CARTO requires an API key (set carto_api_key in apps.yaml,
     // written to meshcore_map_config.json by the meshcore_map_config app)
-    fetch('/local/meshcore_map_config.json')
+    fetch('meshcore_map_config.json')
       .then(r => r.ok ? r.json() : {})
       .catch(() => ({}))
       .then(cfg => {
@@ -212,7 +220,7 @@
     function ensureHistory() {
       if (historyVersion !== null && historyVersion === latestVersion) return Promise.resolve();
       if (historyLoading) return historyLoading;
-      historyLoading = fetch('/local/meshcore_directlinks_history.json?t=' + Date.now())
+      historyLoading = fetch('meshcore_directlinks_history.json?t=' + Date.now())
         .then(r => r.json())
         .then(data => {
           if (data.snapshots && Array.isArray(data.snapshots)) {
@@ -229,7 +237,7 @@
     }
 
     function loadSnapshots() {
-      fetch('/local/meshcore_directlinks_history_meta.json?t=' + Date.now())
+      fetch('meshcore_directlinks_history_meta.json?t=' + Date.now())
         .then(r => { if (!r.ok) throw new Error('no meta'); return r.json(); })
         .then(meta => {
           latestVersion = meta.version;
@@ -357,7 +365,7 @@
     let playbackThresholdHours = 48; // Default for playback (48 = show all)
     
     function loadThreshold() {
-      fetch('/local/meshcore_directlinks_data.json?t=' + Date.now())
+      fetch('meshcore_directlinks_data.json?t=' + Date.now())
         .then(r => r.json())
         .then(data => {
           if (data.threshold_hours) {
@@ -504,7 +512,7 @@
     }
 
     function fetchLiveData() {
-      fetch('/local/meshcore_directlinks_data.json?t=' + Date.now())
+      fetch('meshcore_directlinks_data.json?t=' + Date.now())
         .then(r => r.json())
         .then(data => {
           if (data.nodes && Array.isArray(data.nodes)) {
@@ -525,7 +533,7 @@
     setInterval(loadThreshold, 60000);  // Update threshold every minute
 
     // Initial live data
-    fetch('/local/meshcore_directlinks_data.json')
+    fetch('meshcore_directlinks_data.json')
       .then(r => r.json())
       .then(data => {
         if (data.nodes && Array.isArray(data.nodes)) {

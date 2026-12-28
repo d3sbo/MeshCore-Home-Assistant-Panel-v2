@@ -30,7 +30,7 @@ A comprehensive Home Assistant dashboard for [MeshCore](https://meshcore.co.uk/)
 
 ### 🤖 Automation
 
-* **Auto-greeting** - Welcomes new companions on Public channel (configurable)
+* **Auto-greeting** - Welcomes new companions on the channels you choose, with your own message
 * **Auto-cleanup** - Removes old contacts (30+ days) from HA and device
 * **Persistence** - Survives HA reboots (hops data, last messages, greeted list)
 
@@ -49,14 +49,28 @@ A cross-site scripting (XSS) vulnerability affecting `adv_name` and other mesh-s
 * Removed the broken partial escape (single-quote-only regex) that was previously present
 * December 2026: `meshcore_nodemap.html`, `meshcore_heatmap_playback.html` and `meshcore_directlinks_playback.html` still placed escaped node names inside `onclick` code, where HTML escaping gives no protection. Names are now read from a `data-` attribute instead
 
-If your HTML files are older than December 2026, update immediately. The vulnerability allows anyone within radio range of any repeater in your mesh to inject arbitrary HTML/JavaScript into your HA dashboard session.
+If your HTML files are older than 20 December 2026, update immediately. The vulnerability allows anyone within radio range of any repeater in your mesh to inject arbitrary HTML/JavaScript into your HA dashboard session.
+
+### Maps are no longer public
+
+Home Assistant serves everything in `/config/www/` at `/local/` **without a login**. Earlier versions kept the maps and their data there, so anyone who could reach your Home Assistant address could open them, including node names, positions and your CARTO key.
+
+Since 27 December 2026 nothing is written to `www`:
+
+* `/config/meshcore/` holds the private data files
+* `/config/meshcore/maps/` holds the map pages and their data, served by AppDaemon and shown through your Home Assistant login by [Hass Ingress](https://github.com/lovelylain/hass_ingress)
+
+AppDaemon's port 5050 has no login of its own, so don't forward it on your router. Anyone on your home network can still open the maps through it.
+
+If you are updating from an older version, follow [Updating from the www version](#updating-from-the-www-version).
 
 ## Requirements
 
 * Home Assistant 2024.1+
 * [MeshCore Integration](https://github.com/meshcore-dev/meshcore-ha) v2.3.0+
 * [AppDaemon](https://appdaemon.readthedocs.io/) 4.4+
-* HACS (for optional cards)
+* [Hass Ingress](https://github.com/lovelylain/hass_ingress), installed through HACS, to show the maps behind your Home Assistant login
+* HACS
 
 ### Optional HACS Cards
 
@@ -152,6 +166,8 @@ appdaemon:
       type: hass
 http:
   url: http://0.0.0.0:5050
+  static_dirs:
+    meshcore_maps: /homeassistant/meshcore/maps
 admin:
 api:
 hadashboard:
@@ -175,6 +191,8 @@ appdaemon:
       token: YOUR_LONG_LIVED_TOKEN_HERE
 http:
   url: http://0.0.0.0:5050
+  static_dirs:
+    meshcore_maps: /homeassistant/meshcore/maps
 admin:
 api:
 hadashboard:
@@ -216,6 +234,7 @@ meshcore_greeter:
   class: MeshCoreGreeter
   my_name: "Your Repeater Name"
   hops_distant: 5
+  greet_channel: 0
 
 meshcore_heatmap_export:
   module: meshcore_heatmap_export
@@ -239,23 +258,39 @@ meshcore_map_config:
   carto_api_key: "YOUR_CARTO_API_KEY"
 ```
 
-> 🗝️ **CARTO API key (required for the maps):** CARTO's basemap tiles [now require a free API key](https://carto.com/basemaps/apikey/). Request one via the form (5M tiles/month free for non-commercial use — the key is emailed back instantly, no account needed) and paste it into the `meshcore_map_config` block above. The app writes it to `/config/www/meshcore_map_config.json`, where all five map pages pick it up. Without a key the maps fall back to keyless tile URLs, which CARTO may stop serving.
+> 🗝️ **CARTO API key (required for the maps):** CARTO's basemap tiles [now require a free API key](https://carto.com/basemaps/apikey/). Request one via the form (5M tiles/month free for non-commercial use — the key is emailed back instantly, no account needed) and paste it into the `meshcore_map_config` block above. The app writes it to `/config/meshcore/maps/meshcore_map_config.json`, where all five map pages pick it up. Without a key the maps fall back to keyless tile URLs, which CARTO may stop serving.
 
 ### 5. Install HTML Map Pages
 
 > ⚠️ **Important:** Always download using `git clone` or the Raw file URLs. Do **not** copy-paste from the GitHub file view.
 
-Copy files from this repo's `www/` folder to your Home Assistant www folder:
+Create the folder `/config/meshcore/maps/` and copy the files from this repo's `www/` folder into it. Do this before starting the apps, because they save the map data there.
 
-**Important:** Always use `/config/www/` (not the AppDaemon folder!)
+**Important:** Don't put them in `/config/www/`. That folder is public.
 
 ```
-/config/www/meshcore_nodemap.html
-/config/www/meshcore_heatmap.html
-/config/www/meshcore_heatmap_playback.html
-/config/www/meshcore_directlinks.html
-/config/www/meshcore_directlinks_playback.html
+/config/meshcore/maps/meshcore_nodemap.html
+/config/meshcore/maps/meshcore_heatmap.html
+/config/meshcore/maps/meshcore_heatmap_playback.html
+/config/meshcore/maps/meshcore_directlinks.html
+/config/meshcore/maps/meshcore_directlinks_playback.html
 ```
+
+The `static_dirs` lines in `appdaemon.yaml` (step 3) make AppDaemon serve this folder. AppDaemon sees `/config` as `/homeassistant`.
+
+Then install [Hass Ingress](https://github.com/lovelylain/hass_ingress) through HACS and add this to your Home Assistant configuration:
+
+```yaml
+ingress:
+  meshcore_maps:
+    title: MeshCore Map
+    icon: mdi:map-marker-radius
+    url: http://YOUR_HOMEASSISTANT_IP:5050/meshcore_maps
+    index: meshcore_nodemap.html
+    show_in_sidebar: false
+```
+
+After changing it later, reload it from **Developer Tools → YAML → Ingress**.
 
 ### 6. Create Input Helpers
 
@@ -311,13 +346,22 @@ Test with a simple iframe card first:
 
 ```yaml
 type: iframe
-url: /local/meshcore_heatmap_playback.html
+url: /api/ingress/meshcore_maps/meshcore_heatmap_playback.html
 aspect_ratio: "4:3"
 ```
 
 If you see a map, the HTML files are working!
 
 See `dashboards/` folder for full dashboard examples.
+
+## Updating from the www version
+
+1. Create `/config/meshcore/maps/` and copy the new `.html` files into it
+2. Add `static_dirs` to `appdaemon.yaml` (step 3) and set up Hass Ingress (step 5)
+3. To keep your playback history, move `meshcore_*_history.json` and `meshcore_*_history_meta.json` from `/config/www/` to `/config/meshcore/maps/`
+4. Copy the new `.py` files over the old ones and restart AppDaemon. The apps move their saved data (greeted list, last messages, hops and direct links) out of `www` themselves
+5. In your dashboard cards, change `/local/meshcore_` to `/api/ingress/meshcore_maps/meshcore_`
+6. Once the maps work, delete the old `meshcore_*` files from `/config/www/`. **They stay public until you do**
 
 ## Configuration
 
@@ -331,9 +375,15 @@ meshcore_greeter:
   class: MeshCoreGreeter
   my_name: "Your Repeater Name"   # Name shown in greeting messages
   hops_distant: 5                  # Max hops to greet (nodes further away ignored)
+  greet_channel: 1,2               # Only greet people who post on these channels (0 = Public)
+  greet_message: "Welcome to {channel} {name}! 👋 Hops: {hops}, from {my_name}"
 ```
 
 **Note:** `my_name` is just a display name for greetings, not the pubkey.
+
+* **`greet_channel`** takes one channel number or several, such as `1,2`. MeshCore adverts don't say which channels someone has, so people are greeted the first time they post there, on the channel they posted on. Senders who aren't a known contact yet are skipped until they are. Leave the line out to greet every new contact on Public.
+* **`greet_message`** can use `{name}`, `{channel}`, `{my_name}` and `{hops}`. MeshCore messages are limited to 160 bytes including your node's name, so aim for under about 120 characters.
+* Each person is greeted once. Their name, hops, channel and time are saved in `/config/meshcore/meshcore_greeted.json`.
 
 #### Test Greeting
 
@@ -341,7 +391,7 @@ To test the greeter is working:
 
 1. Go to **Developer Tools → Events**
 2. Fire event: `meshcore_greeter_test`
-3. You should see the test message in the public channel
+3. You should see the test message in the first `greet_channel` (Public if not set)
 
 ### meshcore_cleanup.py
 
@@ -389,7 +439,7 @@ The heatmap and direct links maps include playback controls:
 ### How it works
 
 1. `meshcore_snapshot_recorder.py` takes snapshots every 5 minutes
-2. Snapshots are saved to `/config/www/meshcore_*_history.json`
+2. Snapshots are saved to `/config/meshcore/maps/meshcore_*_history.json`
 3. Old snapshots (>24h) are automatically cleaned up
 4. Playback HTML loads history and allows timeline scrubbing
 
@@ -399,13 +449,13 @@ The following data survives HA reboots:
 
 | File | Data |
 | --- | --- |
-| `/config/www/meshcore_hops_sensors.json` | Full hops sensor data |
-| `/config/www/meshcore_last_messages.json` | Last message times |
-| `/config/www/meshcore_hops_data.json` | Hop node use counts |
-| `/config/www/meshcore_greeted.json` | Greeted contacts list |
-| `/config/www/meshcore_directlinks_persist.json` | Direct link connections |
-| `/config/www/meshcore_heatmap_history.json` | Heatmap playback history (24h) |
-| `/config/www/meshcore_directlinks_history.json` | Direct links playback history (24h) |
+| `/config/meshcore/meshcore_hops_sensors.json` | Full hops sensor data |
+| `/config/meshcore/meshcore_last_messages.json` | Last message times |
+| `/config/meshcore/meshcore_hops_data.json` | Hop node use counts |
+| `/config/meshcore/meshcore_greeted.json` | Greeted contacts list |
+| `/config/meshcore/meshcore_directlinks_persist.json` | Direct link connections |
+| `/config/meshcore/maps/meshcore_heatmap_history.json` | Heatmap playback history (24h) |
+| `/config/meshcore/maps/meshcore_directlinks_history.json` | Direct links playback history (24h) |
 
 Data older than 7 days is automatically cleaned up (except playback history which is 24h).
 
@@ -484,7 +534,7 @@ You can monitor callback counts in the AppDaemon admin UI at `http://YOUR_HA_IP:
 ### Maps not showing data
 
 1. Check AppDaemon logs for errors: **Settings → Add-ons → AppDaemon → Log**
-2. Verify JSON files exist in `/config/www/`
+2. Verify JSON files exist in `/config/meshcore/maps/`
 3. Clear browser cache or hard refresh (Ctrl+Shift+R)
 4. Check browser console for JavaScript errors (F12)
 
@@ -493,7 +543,7 @@ You can monitor callback counts in the AppDaemon admin UI at `http://YOUR_HA_IP:
 CARTO basemaps [require an API key](https://carto.com/basemaps/apikey/). Check that:
 
 * `meshcore_map_config.py` is in your AppDaemon apps folder and configured in `apps.yaml` with your `carto_api_key` (see step 4)
-* `/config/www/meshcore_map_config.json` exists and contains your key (restart AppDaemon if not)
+* `/config/meshcore/maps/meshcore_map_config.json` exists and contains your key (restart AppDaemon if not)
 * You hard-refreshed the dashboard (Ctrl+Shift+R) after updating the HTML files
 
 ### Maps slow to load
@@ -505,9 +555,10 @@ The map pages use [CARTO dark tiles](https://carto.com/basemaps/) which load nat
 
 ### HTML files not found
 
-* Make sure files are in `/config/www/` (not `/addon_configs/.../www/`)
-* Restart Home Assistant after adding files
-* Try accessing directly: `http://YOUR_HA_IP:8123/local/meshcore_heatmap_playback.html`
+* Make sure files are in `/config/meshcore/maps/`
+* Check `static_dirs` is in `appdaemon.yaml`, then restart AppDaemon
+* Try AppDaemon directly: `http://YOUR_HA_IP:5050/meshcore_maps/meshcore_heatmap_playback.html`
+* If that works but the dashboard card doesn't, check the Hass Ingress entry
 
 ### Input helpers not working
 
@@ -536,7 +587,7 @@ The map pages use [CARTO dark tiles](https://carto.com/basemaps/) which load nat
 ### Playback not showing data
 
 1. Wait for snapshots to accumulate (5 min intervals)
-2. Check `/config/www/meshcore_heatmap_history.json` exists
+2. Check `/config/meshcore/maps/meshcore_heatmap_history.json` exists
 3. Verify `meshcore_snapshot_recorder` in AppDaemon logs
 
 ## Credits
