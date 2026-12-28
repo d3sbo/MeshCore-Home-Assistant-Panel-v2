@@ -54,6 +54,11 @@ meshcore_snapshot_recorder:
   class: MeshCoreSnapshotRecorder
   max_link_age_hours: 24  # leave links older than this out of snapshots
 
+# Lists contacts by type and age, using input_select.meshcore_type
+meshcore_map:
+  module: meshcore_map
+  class: MeshCoreMapEntities
+
 meshcore_map_config:
   module: meshcore_map_config
   class: MeshCoreMapConfig

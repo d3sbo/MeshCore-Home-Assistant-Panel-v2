@@ -22,6 +22,9 @@
    - `meshcore_heatmap_export.py`
    - `meshcore_nodemap_export.py`
    - `meshcore_directlinks_export.py`
+   - `meshcore_snapshot_recorder.py`
+   - `meshcore_map_config.py`
+   - `meshcore_map.py`
 
 ### Step 2: Configure AppDaemon
 
@@ -56,15 +59,18 @@ Create these Number helpers:
 
 | Name | Entity ID | Min | Max | Step |
 |------|-----------|-----|-----|------|
-| MeshCore Advert Threshold Hours | `input_number.meshcore_advert_threshold_hours` | 1 | 720 | 1 |
-| MeshCore Messages Threshold Hours | `input_number.meshcore_messages_threshold_hours` | 1 | 720 | 1 |
-| MeshCore Heatmap Threshold Hours | `input_number.meshcore_heatmap_threshold_hours` | 1 | 720 | 1 |
+| MeshCore Advert Threshold Hours | `input_number.meshcore_advert_threshold_hours` | 0 | 336 | 1 |
+| MeshCore Messages Threshold Hours | `input_number.meshcore_messages_threshold_hours` | 1 | 48 | 1 |
+| MeshCore Heatmap Threshold Hours | `input_number.meshcore_heatmap_threshold_hours` | 0.5 | 168 | 0.5 |
 
-Create this Dropdown helper:
+Create these Dropdown helpers:
 
 | Name | Entity ID | Options |
 |------|-----------|---------|
 | MeshCore Sort By | `input_select.meshcore_sort_by` | Last Advert, Last Message, Direct Links |
+| MeshCore Type | `input_select.meshcore_type` | All, Client, Repeater, Room Server |
+
+Optional Text helper, only for your own contact search card: `input_text.meshcore_contact_search`, 0 to 100 characters.
 
 ### Step 5: Configure Your Repeater
 
