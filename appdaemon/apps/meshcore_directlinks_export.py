@@ -11,11 +11,28 @@ class MeshCoreDirectLinksExport(hass.Hass):
     to avoid the sensor cascade that caused ever-growing thread queues.
     """
 
+    def private_file(self, name, *old_dirs):
+        """Path in /homeassistant/meshcore (not served to the web like www is),
+        moving the file there first if it's still in one of old_dirs"""
+        folder = "/homeassistant/meshcore"
+        path = f"{folder}/{name}"
+        for old in (f"{d}/{name}" for d in old_dirs):
+            if os.path.exists(old) and not os.path.exists(path):
+                try:
+                    os.makedirs(folder, exist_ok=True)
+                    os.rename(old, path)
+                    self.log(f"Moved {old} to {path}")
+                except OSError as e:
+                    self.log(f"Could not move {old}, still using it there: {e}", level="WARNING")
+                    return old
+        os.makedirs(folder, exist_ok=True)
+        return path
+
     def initialize(self):
         self.log("MeshCoreDirectLinksExport initialized")
 
         self.direct_links = {}
-        self.persistence_file = "/homeassistant/www/meshcore_directlinks_persist.json"
+        self.persistence_file = self.private_file("meshcore_directlinks_persist.json", "/homeassistant/www")
         self.load_persisted_data()
 
         # Debounce timer for export
@@ -275,15 +292,16 @@ class MeshCoreDirectLinksExport(hass.Hass):
             except Exception:
                 threshold_hours = 168.0
 
-            output_path = "/homeassistant/www/meshcore_directlinks_data.json"
-            self._write_json_atomic(output_path, {
+            output_path = "/homeassistant/meshcore/maps/meshcore_directlinks_data.json"
+            output_data = {
                 "threshold_hours": threshold_hours,
                 "node_count": len(nodes_list),
                 "link_count": len(link_data),
                 "updated": time.time(),
                 "nodes": nodes_list,
                 "links": link_data
-            })
+            }
+            self._write_json_atomic(output_path, output_data)
 
             self.save_persisted_data()
             self.log(f"Exported {len(nodes_list)} nodes, {len(link_data)} direct links (threshold: {threshold_hours}h)")

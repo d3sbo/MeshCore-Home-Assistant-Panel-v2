@@ -97,8 +97,8 @@ entities:
         for entity in entities:
             yaml_content += f"  - {entity}\n"
         
-        # Write to Home Assistant www folder
-        config_path = "/homeassistant/www/meshcore_map_card.yaml"
+        # Write to the private meshcore folder
+        config_path = "/homeassistant/meshcore/meshcore_map_card.yaml"
         try:
             with open(config_path, 'w') as f:
                 f.write(yaml_content)

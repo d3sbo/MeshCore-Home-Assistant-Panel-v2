@@ -134,6 +134,14 @@
       color: #888 !important;
     }
   </style>
+  <script>
+    // Login session ran out (e.g. PC was asleep) - reload to renew it
+    const plainFetch = window.fetch.bind(window);
+    window.fetch = (...args) => plainFetch(...args).then(r => {
+      if (r.redirected) location.reload();
+      return r;
+    });
+  </script>
 </head>
 <body>
   <div id="map"></div>
@@ -200,7 +208,7 @@
 
     // CARTO requires an API key (set carto_api_key in apps.yaml,
     // written to meshcore_map_config.json by the meshcore_map_config app)
-    fetch('/local/meshcore_map_config.json')
+    fetch('meshcore_map_config.json')
       .then(r => r.ok ? r.json() : {})
       .catch(() => ({}))
       .then(cfg => {
@@ -405,7 +413,7 @@
     }
 
     // Load initial data
-    fetch('/local/meshcore_directlinks_data.json')
+    fetch('meshcore_directlinks_data.json')
       .then(response => response.json())
       .then(data => {
         if (data.nodes && Array.isArray(data.nodes)) {
@@ -422,7 +430,7 @@
 
     // Auto-refresh
     setInterval(() => {
-      fetch('/local/meshcore_directlinks_data.json?t=' + Date.now())
+      fetch('meshcore_directlinks_data.json?t=' + Date.now())
         .then(response => response.json())
         .then(data => {
           if (data.nodes && Array.isArray(data.nodes)) {

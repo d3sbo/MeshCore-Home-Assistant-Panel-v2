@@ -14,7 +14,7 @@
    ```
    Settings → Add-ons → AppDaemon → Log
    ```
-3. Verify JSON files exist in `/config/www/`:
+3. Verify JSON files exist in `/config/meshcore/maps/`:
    - `meshcore_heatmap_data.json`
    - `meshcore_nodemap_data.json`
 4. Check threshold isn't too restrictive (try 168 hours)
@@ -60,8 +60,8 @@
 
 **Solutions:**
 1. Check if contact is a Client (not Repeater)
-2. Verify hop count ≤ 5
-3. Check `/config/www/meshcore_greeted.json` - may already be greeted
+2. If `greet_channel` is set, they are only greeted after posting on one of those channels. Hop count must be within `hops_distant`
+3. Check `/config/meshcore/meshcore_greeted.json` - may already be greeted
 4. Verify MeshCore channel service works:
    ```yaml
    service: meshcore.send_channel_message
@@ -78,9 +78,9 @@
 
 **Solutions:**
 1. Check persistence files exist:
-   - `/config/www/meshcore_hops_sensors.json`
-   - `/config/www/meshcore_last_messages.json`
-   - `/config/www/meshcore_hops_data.json`
+   - `/config/meshcore/meshcore_hops_sensors.json`
+   - `/config/meshcore/meshcore_last_messages.json`
+   - `/config/meshcore/meshcore_hops_data.json`
 2. Check file permissions (should be readable by HA)
 3. Check AppDaemon logs for load errors on startup
 4. Data older than 7 days is auto-cleaned

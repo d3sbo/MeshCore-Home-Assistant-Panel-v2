@@ -5,7 +5,7 @@ import time
 class MeshCoreHeatmapExport(hass.Hass):
     """
     Exports hop node data to JSON for the heatmap visualization.
-    Writes to /config/www/meshcore_heatmap_data.json
+    Writes to /config/meshcore/maps/meshcore_heatmap_data.json
     """
 
     def initialize(self):
@@ -121,8 +121,8 @@ class MeshCoreHeatmapExport(hass.Hass):
             except:
                 threshold_hours = 168.0
             
-            # Write to www folder with metadata
-            output_path = "/homeassistant/www/meshcore_heatmap_data.json"
+            # Write to the login-protected maps folder with metadata
+            output_path = "/homeassistant/meshcore/maps/meshcore_heatmap_data.json"
             output_data = {
                 "threshold_hours": threshold_hours,
                 "node_count": len(hop_data),

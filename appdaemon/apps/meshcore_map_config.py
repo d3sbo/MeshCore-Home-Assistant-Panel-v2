@@ -5,7 +5,7 @@ import json
 class MeshCoreMapConfig(hass.Hass):
     """
     Writes shared map configuration from apps.yaml to
-    /config/www/meshcore_map_config.json so the static map HTML files
+    /config/meshcore/maps/meshcore_map_config.json so the static map HTML files
     (nodemap, heatmap, direct links, heatmap playback) can read it.
 
     Currently used for the CARTO basemap API key, which CARTO now
@@ -22,7 +22,7 @@ class MeshCoreMapConfig(hass.Hass):
     is missing.
     """
 
-    OUTPUT_PATH = "/homeassistant/www/meshcore_map_config.json"
+    OUTPUT_PATH = "/homeassistant/meshcore/maps/meshcore_map_config.json"
 
     def initialize(self):
         config = {}

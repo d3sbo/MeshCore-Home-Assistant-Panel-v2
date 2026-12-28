@@ -17,18 +17,18 @@ class MeshCoreSnapshotRecorder(hass.Hass):
         self.log("MeshCoreSnapshotRecorder initialized")
         
         # File paths - use /homeassistant for HA OS Add-on
-        self.www_path = "/homeassistant/www"
+        self.maps_path = "/homeassistant/meshcore/maps"
         
         # RAW persistence files (contains ALL data, not threshold-filtered)
-        self.hops_persist_file = f"{self.www_path}/meshcore_hops_data.json"
-        self.directlinks_persist_file = f"{self.www_path}/meshcore_directlinks_persist.json"
+        self.hops_persist_file = "/homeassistant/meshcore/meshcore_hops_data.json"
+        self.directlinks_persist_file = "/homeassistant/meshcore/meshcore_directlinks_persist.json"
         
         # Live export file (contains threshold-filtered paths)
-        self.heatmap_export_file = f"{self.www_path}/meshcore_heatmap_data.json"
+        self.heatmap_export_file = f"{self.maps_path}/meshcore_heatmap_data.json"
         
         # History output files
-        self.heatmap_history_file = f"{self.www_path}/meshcore_heatmap_history.json"
-        self.directlinks_history_file = f"{self.www_path}/meshcore_directlinks_history.json"
+        self.heatmap_history_file = f"{self.maps_path}/meshcore_heatmap_history.json"
+        self.directlinks_history_file = f"{self.maps_path}/meshcore_directlinks_history.json"
         
         # Settings
         self.max_snapshots = 288  # 24 hours at 5-min intervals

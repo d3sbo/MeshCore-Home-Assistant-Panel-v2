@@ -44,11 +44,9 @@ meshcore_paths:
 
 ### Step 3: Install HTML Map Files
 
-1. Navigate to `/config/www/`
-2. Copy all `.html` files from the `www/` folder:
-   - `meshcore_heatmap.html`
-   - `meshcore_nodemap.html`
-   - `meshcore_directlinks.html`
+1. Create the folder `/config/meshcore/maps/` (not `/config/www/`, which is public)
+2. Copy all `.html` files from this repo's `www/` folder into it
+3. Set up `static_dirs` in `appdaemon.yaml` and Hass Ingress as described in the [README](../README.md#5-install-html-map-pages)
 
 ### Step 4: Create Input Helpers
 
@@ -88,7 +86,7 @@ Or add a simple iframe card:
 
 ```yaml
 type: iframe
-url: /local/meshcore_heatmap.html
+url: /api/ingress/meshcore_maps/meshcore_heatmap.html
 aspect_ratio: "4:3"
 ```
 
@@ -96,7 +94,7 @@ aspect_ratio: "4:3"
 
 1. Check AppDaemon logs for errors:
    - Settings → Add-ons → AppDaemon → Log
-2. Verify JSON files are created in `/config/www/`:
+2. Verify JSON files are created in `/config/meshcore/maps/`:
    - `meshcore_heatmap_data.json`
    - `meshcore_nodemap_data.json`
    - `meshcore_directlinks_data.json`
@@ -113,7 +111,7 @@ For the best dashboard experience, install via HACS:
 ## Updating
 
 1. Download latest release
-2. Replace files in `/config/appdaemon/apps/` and `/config/www/`
+2. Replace files in `/config/appdaemon/apps/` and `/config/meshcore/maps/` (from an older version, see [Updating from the www version](../README.md#updating-from-the-www-version))
 3. Restart AppDaemon
 4. Hard refresh browser (Ctrl+Shift+R)
 
@@ -121,6 +119,6 @@ For the best dashboard experience, install via HACS:
 
 1. Remove entries from `apps.yaml`
 2. Delete `.py` files from `/config/appdaemon/apps/`
-3. Delete `.html` files from `/config/www/`
-4. Delete JSON persistence files from `/config/www/`
+3. Delete the `/config/meshcore/` folder
+4. Remove the Hass Ingress entry and `static_dirs`
 5. Remove input helpers if desired
