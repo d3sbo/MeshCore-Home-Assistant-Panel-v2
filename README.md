@@ -331,7 +331,7 @@ Create 2 dropdown helpers:
 | --- | --- | --- | --- |
 | `meshcore_contact_search` | `input_text.meshcore_contact_search` | 0 | 100 |
 
-Only needed for the contact search on the full page, `dashboards/meshcore_page.yaml`.
+Only needed for the contact search on the full page, `dashboards/meshcore_page.yaml`. It searches both added and discovered contacts.
 
 ### 7. Configure Your Pubkey
 

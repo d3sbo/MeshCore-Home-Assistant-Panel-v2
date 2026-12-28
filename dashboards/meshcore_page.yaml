@@ -134,22 +134,29 @@ sections:
           type: entities
         filter:
           template: |
-            {% set search = states('input_text.meshcore_contact_search') | lower %} {% set current = states('select.meshcore_discovered_contact') %} {% set ns = namespace(entities=[]) %} {% for option in state_attr('select.meshcore_discovered_contact', 'options') or [] %}
-              {% if search in option | lower %}
-                {% set ns.entities = ns.entities + [{
-                  'type': 'button',
-                  'name': option,
-                  'icon': 'mdi:account-check' if option == current else 'mdi:account',
-                  'action_name': '✅ Selected' if option == current else 'Select',
-                  'tap_action': {
-                    'action': 'call-service',
-                    'service': 'select.select_option',
-                    'service_data': {
-                      'entity_id': 'select.meshcore_discovered_contact',
-                      'option': option
+            {% set search = states('input_text.meshcore_contact_search') | lower | trim %} {% set ns = namespace(entities=[], rows=[]) %} {% for label, picker in [('Added', 'select.meshcore_added_contact'), ('Discovered', 'select.meshcore_discovered_contact')] %}
+              {% set current = states(picker) %}
+              {% set ns.rows = [] %}
+              {% for option in state_attr(picker, 'options') or [] %}
+                {% if search and search in option | lower and not option.startswith('Select a contact') %}
+                  {% set ns.rows = ns.rows + [{
+                    'type': 'button',
+                    'name': option,
+                    'icon': 'mdi:account-check' if option == current else 'mdi:account',
+                    'action_name': '✅ Selected' if option == current else 'Select',
+                    'tap_action': {
+                      'action': 'call-service',
+                      'service': 'select.select_option',
+                      'service_data': {
+                        'entity_id': picker,
+                        'option': option
+                      }
                     }
-                  }
-                }] %}
+                  }] %}
+                {% endif %}
+              {% endfor %}
+              {% if ns.rows %}
+                {% set ns.entities = ns.entities + [{'type': 'section', 'label': label}] + ns.rows %}
               {% endif %}
             {% endfor %} {{ ns.entities }}
         type: custom:auto-entities
