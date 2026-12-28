@@ -70,7 +70,7 @@ Create these Dropdown helpers:
 | MeshCore Sort By | `input_select.meshcore_sort_by` | Last Advert, Last Message, Direct Links |
 | MeshCore Type | `input_select.meshcore_type` | All, Client, Repeater, Room Server |
 
-Optional Text helper, only for your own contact search card: `input_text.meshcore_contact_search`, 0 to 100 characters.
+Optional Text helper, only for the contact search on the full page: `input_text.meshcore_contact_search`, 0 to 100 characters.
 
 ### Step 5: Configure Your Repeater
 
@@ -87,6 +87,8 @@ Find your pubkey in the MeshCore contact sensor attributes.
 1. Go to your dashboard
 2. Edit dashboard → Add Card → Manual
 3. Paste YAML from `dashboards/meshcore_dashboard.yaml`
+
+For the full page with messaging, contacts and recent lists, use `dashboards/meshcore_page.yaml` instead. See "Add Dashboard Cards" in the README.
 
 Or add a simple iframe card:
 
@@ -113,6 +115,8 @@ For the best dashboard experience, install via HACS:
 1. **Mushroom Cards** - Beautiful styled cards
 2. **Auto Entities** - Dynamic entity lists
 3. **Config Template Card** - Template-based cards
+4. **Multiple Entity Row** - Recent adverts and messages lists (full page only)
+5. **card-mod** - List headings (full page only)
 
 ## Updating
 

@@ -1,0 +1,432 @@
+# Full MeshCore page: maps, messaging, contact management and search, overview
+# counts, and recent adverts and messages.
+# Add a new view to your dashboard, open "Edit in YAML" for that view and paste this in.
+# Needs the helpers, HACS cards and packages/meshcore.yaml described in the README.
+# Node names come from other people's radios. The lists change { } in names to ( ) so
+# a name can't run as a template. Keep that if you edit them.
+max_columns: 6
+path: meshcore
+sections:
+- cards:
+  - cards:
+    - entity: input_select.meshcore_sort_by
+      fill_container: false
+      icon: mdi:sort
+      type: custom:mushroom-select-card
+    - card:
+        cards:
+        - entity: input_number.meshcore_advert_threshold_hours
+          type: custom:mushroom-number-card
+        - aspect_ratio: '4:3'
+          type: iframe
+          url: /api/ingress/meshcore_maps/meshcore_nodemap.html
+        type: vertical-stack
+      conditions:
+      - entity: input_select.meshcore_sort_by
+        state: Last Advert
+      type: conditional
+    - card:
+        cards:
+        - entity: input_number.meshcore_heatmap_threshold_hours
+          type: custom:mushroom-number-card
+        - aspect_ratio: '4:3'
+          type: iframe
+          url: /api/ingress/meshcore_maps/meshcore_heatmap_playback.html
+        type: vertical-stack
+      conditions:
+      - entity: input_select.meshcore_sort_by
+        state: Last Message
+      type: conditional
+    - card:
+        cards:
+        - entity: input_number.meshcore_heatmap_threshold_hours
+          type: custom:mushroom-number-card
+        - aspect_ratio: '4:3'
+          type: iframe
+          url: /api/ingress/meshcore_maps/meshcore_directlinks_playback.html
+        type: vertical-stack
+      conditions:
+      - entity: input_select.meshcore_sort_by
+        state: Direct Links
+      type: conditional
+    grid_options:
+      columns: 24
+      rows: auto
+    type: vertical-stack
+  column_span: 2
+  type: grid
+- cards:
+  - cards:
+    - entities:
+      - entity: select.meshcore_recipient_type
+        name: Send To
+      title: MeshCore Messaging
+      type: entities
+    - card:
+        entities:
+        - entity: select.meshcore_channel
+          name: Channel
+        type: entities
+      conditions:
+      - entity: select.meshcore_recipient_type
+        state: Channel
+      type: conditional
+    - card:
+        entities:
+        - entity: select.meshcore_contact
+          name: Contact
+        type: entities
+      conditions:
+      - entity: select.meshcore_recipient_type
+        state: Contact
+      type: conditional
+    - entities:
+      - entity: text.meshcore_message
+        name: Message
+      type: entities
+    - icon: mdi:send
+      icon_height: 24px
+      name: Send Message
+      show_icon: true
+      show_name: true
+      tap_action:
+        action: call-service
+        service: meshcore.send_ui_message
+      type: button
+    type: vertical-stack
+  - entities:
+    - entity: select.meshcore_discovered_contact
+      name: Discovered
+      secondary_info: last-changed
+    - action_name: Add
+      name: ➕ Add Contact
+      tap_action:
+        action: call-service
+        service: meshcore.add_selected_contact
+      type: button
+    - action_name: Remove
+      name: 🗑️ Remove Discovered
+      tap_action:
+        action: call-service
+        service: meshcore.remove_discovered_contact
+      type: button
+    - entity: select.meshcore_added_contact
+      name: Added
+      secondary_info: last-changed
+    - action_name: Remove
+      name: ➖ Remove Contact
+      tap_action:
+        action: call-service
+        service: meshcore.remove_selected_contact
+      type: button
+    title: Manage Contacts
+    type: entities
+  - cards:
+    - content: '## 📇 Manage Contacts'
+      type: markdown
+    - entities:
+      - entity: input_text.meshcore_contact_search
+        name: 🔍 Search Contacts
+      type: entities
+    - card:
+        card:
+          title: Matching Contacts
+          type: entities
+        filter:
+          template: |
+            {% set search = states('input_text.meshcore_contact_search') | lower %} {% set current = states('select.meshcore_discovered_contact') %} {% set ns = namespace(entities=[]) %} {% for option in state_attr('select.meshcore_discovered_contact', 'options') or [] %}
+              {% if search in option | lower %}
+                {% set ns.entities = ns.entities + [{
+                  'type': 'button',
+                  'name': option,
+                  'icon': 'mdi:account-check' if option == current else 'mdi:account',
+                  'action_name': '✅ Selected' if option == current else 'Select',
+                  'tap_action': {
+                    'action': 'call-service',
+                    'service': 'select.select_option',
+                    'service_data': {
+                      'entity_id': 'select.meshcore_discovered_contact',
+                      'option': option
+                    }
+                  }
+                }] %}
+              {% endif %}
+            {% endfor %} {{ ns.entities }}
+        type: custom:auto-entities
+      conditions:
+      - condition: state
+        entity: input_text.meshcore_contact_search
+        state_not: ''
+      type: conditional
+    type: vertical-stack
+  - cards:
+    - title: 🌐 Meshcore Overview
+      type: custom:mushroom-title-card
+    - cards:
+      - entity: sensor.meshcore_total_devices
+        icon: mdi:counter
+        icon_color: blue
+        name: Total Devices
+        type: custom:mushroom-entity-card
+      - entity: sensor.meshcore_companions
+        icon: mdi:account-group
+        icon_color: green
+        name: Companions
+        type: custom:mushroom-entity-card
+      - entity: sensor.meshcore_repeaters
+        icon: mdi:access-point
+        icon_color: orange
+        name: Repeaters
+        type: custom:mushroom-entity-card
+      - entity: sensor.meshcore_room_servers
+        icon: mdi:server
+        icon_color: purple
+        name: Room Servers
+        type: custom:mushroom-entity-card
+      columns: 2
+      square: false
+      type: grid
+    type: vertical-stack
+  type: grid
+- cards:
+  - card:
+      target:
+        entity_id: ${ENTS}
+      title: All Messages
+      type: logbook
+    entities:
+    - select.meshcore_recipient_type
+    type: custom:config-template-card
+    variables:
+      ENTS: |
+        Object.keys(states).filter(e =>
+          e.startsWith('binary_sensor.meshcore_') &&
+          e.endsWith('_messages') &&
+          states[e].state !== 'unavailable'
+        )
+  - card:
+      target:
+        entity_id: ${ENT}
+      title: ${NAME}
+      type: logbook
+    entities:
+    - select.meshcore_channel
+    type: custom:config-template-card
+    variables:
+      ENT: |
+        Object.keys(states).find(e =>
+          e.startsWith('binary_sensor.meshcore_') &&
+          e.endsWith('_ch_' + (states['select.meshcore_channel'].state.match(/\((\d+)\)/)?.[1] ?? '0') + '_messages') &&
+          states[e].state !== 'unavailable'
+        ) || 'binary_sensor.none'
+      NAME: states['select.meshcore_channel'].state
+    visibility:
+    - condition: state
+      entity: select.meshcore_recipient_type
+      state: Channel
+  type: grid
+- cards:
+  - entity: input_select.meshcore_type
+    fill_container: false
+    grid_options:
+      columns: 24
+      rows: 2
+    icon_color: accent
+    type: custom:mushroom-select-card
+  - entity: input_number.meshcore_messages_threshold_hours
+    grid_options:
+      columns: 24
+      rows: 2
+    type: custom:mushroom-number-card
+  - cards:
+    - entity: input_select.meshcore_sort_by
+      fill_container: false
+      icon: mdi:sort
+      type: custom:mushroom-select-card
+    - card:
+        card:
+          card_mod:
+            style: |
+              ha-card .card-header {
+                --ha-card-header-font-size: 24px;
+              }
+              ha-card .card-header::after {
+                content: " ({{ states('input_number.meshcore_advert_threshold_hours') | int }}h) - {{ states('sensor.meshcore_map_entities') }} contacts";
+              }
+          title: 📡 Meshcore Recent Advertisements Within The Last
+          type: entities
+        filter:
+          template: |
+            {% set threshold_hrs = states('input_number.meshcore_advert_threshold_hours') | float(12) %} {% set threshold_sec = threshold_hrs * 3600 %} {% set now_ts = as_timestamp(now()) %} {% set selected_type = states('input_select.meshcore_type') %} {% set ns = namespace(entities=[]) %}
+            {% for sensor in states.binary_sensor | selectattr('entity_id', 'match', 'binary_sensor.meshcore_') %}
+              {% set attrs = sensor.attributes %}
+              {% set last_advert = attrs.get('last_advert') %}
+              {% set pubkey = attrs.get('pubkey_prefix', '') %}
+              {% if last_advert and last_advert is number and pubkey %}
+                {% set time_diff = now_ts - last_advert %}
+                {% if time_diff < threshold_sec and time_diff > -93600 %}
+                  {% set node_type = attrs.get('node_type_str', '') %}
+                  {% if selected_type == 'All' or node_type|lower|replace(' ', '') == selected_type|lower|replace(' ', '') %}
+                    {% set hours = (time_diff / 3600) | int %}
+                    {% set minutes = ((time_diff % 3600) / 60) | int %}
+                    {% if hours > 23 %}
+                      {% set time_ago = (hours // 24) ~ 'd ' ~ (hours % 24) ~ 'h ago' %}
+                    {% elif hours > 0 %}
+                      {% set time_ago = hours ~ 'h ' ~ minutes ~ 'm ago' %}
+                    {% else %}
+                      {% set time_ago = minutes ~ 'm ago' %}
+                    {% endif %}
+
+                    {% set hop_sensor = 'sensor.meshcore_hops_' ~ pubkey %}
+                    {% set hops = states(hop_sensor) %}
+
+                    {% set entities_list = [
+                      {'entity': sensor.entity_id, 'attribute': 'last_advert_formatted', 'name': time_ago},
+                      {'entity': sensor.entity_id, 'attribute': 'node_type_str', 'name': false}
+                    ] %}
+
+                    {% if hops not in ['unavailable', 'unknown'] %}
+                      {% set entities_list = entities_list + [{'entity': hop_sensor, 'name': 'Hops'}] %}
+                    {% endif %}
+
+                    {% set ns.entities = ns.entities + [{
+                      'entity': sensor.entity_id,
+                      'type': 'custom:multiple-entity-row',
+                      'name': attrs.get('adv_name', sensor.name)|string|replace('{', '(')|replace('}', ')'),
+                      'state_color': false,
+                      'show_state': false,
+                      'entities': entities_list
+                    }] %}
+                  {% endif %}
+                {% endif %}
+              {% endif %}
+            {% endfor %} {{ ns.entities }}
+        grid_options:
+          columns: 24
+          rows: auto
+        sort:
+          attribute: last_advert
+          method: attribute
+          reverse: true
+        type: custom:auto-entities
+      conditions:
+      - entity: input_select.meshcore_sort_by
+        state: Last Advert
+      type: conditional
+    - card:
+        card:
+          card_mod:
+            style: |
+              ha-card .card-header {
+                --ha-card-header-font-size: 24px;
+              }
+              ha-card .card-header::after {
+                content: " ({{ states('input_number.meshcore_messages_threshold_hours') | int }}h)";
+              }
+          title: 💬 Meshcore Recent Messages Within The Last
+          type: entities
+        filter:
+          template: |
+            {% set threshold_hrs = states('input_number.meshcore_messages_threshold_hours') | float(12) %} {% set threshold_sec = threshold_hrs * 3600 %} {% set now_ts = as_timestamp(now()) %} {% set ns = namespace(entities=[]) %}
+            {% for sensor in states.sensor | selectattr('entity_id', 'match', 'sensor.meshcore_hops_') %}
+              {% set attrs = sensor.attributes %}
+              {% set last_message = attrs.get('last_message_time') %}
+              {% if last_message and last_message is number %}
+                {% set time_diff = now_ts - last_message %}
+                {% if time_diff < threshold_sec and time_diff > -93600 %}
+                  {% set hours = (time_diff / 3600) | int %}
+                  {% set minutes = ((time_diff % 3600) / 60) | int %}
+                  {% if hours > 23 %}
+                    {% set time_ago = (hours // 24) ~ 'd ' ~ (hours % 24) ~ 'h ago' %}
+                  {% elif hours > 0 %}
+                    {% set time_ago = hours ~ 'h ' ~ minutes ~ 'm ago' %}
+                  {% else %}
+                    {% set time_ago = minutes ~ 'm ago' %}
+                  {% endif %}
+
+                  {% set ns.entities = ns.entities + [{
+                    'entity': sensor.entity_id,
+                    'type': 'custom:multiple-entity-row',
+                    'name': attrs.get('sender_name', 'Unknown')|string|replace('{', '(')|replace('}', ')'),
+                    'state_color': false,
+                    'show_state': false,
+                    'entities': [
+                      {'entity': sensor.entity_id, 'attribute': 'last_message_formatted', 'name': time_ago},
+                      {'entity': sensor.entity_id, 'name': 'Hops'}
+                    ]
+                  }] %}
+                {% endif %}
+              {% endif %}
+            {% endfor %} {{ ns.entities }}
+        sort:
+          attribute: last_message_time
+          method: attribute
+          reverse: true
+        type: custom:auto-entities
+      conditions:
+      - entity: input_select.meshcore_sort_by
+        state: Last Message
+      type: conditional
+    - card:
+        card:
+          card_mod:
+            style: |
+              ha-card .card-header {
+                --ha-card-header-font-size: 24px;
+              }
+              ha-card .card-header::after {
+                content: " ({{ states('input_number.meshcore_messages_threshold_hours') | int }}h)";
+              }
+          title: 💬 Meshcore Recent Messages Within The Last
+          type: entities
+        filter:
+          template: |
+            {% set threshold_hrs = states('input_number.meshcore_messages_threshold_hours') | float(12) %} {% set threshold_sec = threshold_hrs * 3600 %} {% set now_ts = as_timestamp(now()) %} {% set ns = namespace(entities=[]) %}
+            {% for sensor in states.sensor | selectattr('entity_id', 'match', 'sensor.meshcore_hops_') %}
+              {% set attrs = sensor.attributes %}
+              {% set last_message = attrs.get('last_message_time') %}
+              {% if last_message and last_message is number %}
+                {% set time_diff = now_ts - last_message %}
+                {% if time_diff < threshold_sec and time_diff > -93600 %}
+                  {% set hours = (time_diff / 3600) | int %}
+                  {% set minutes = ((time_diff % 3600) / 60) | int %}
+                  {% if hours > 23 %}
+                    {% set time_ago = (hours // 24) ~ 'd ' ~ (hours % 24) ~ 'h ago' %}
+                  {% elif hours > 0 %}
+                    {% set time_ago = hours ~ 'h ' ~ minutes ~ 'm ago' %}
+                  {% else %}
+                    {% set time_ago = minutes ~ 'm ago' %}
+                  {% endif %}
+
+                  {% set ns.entities = ns.entities + [{
+                    'entity': sensor.entity_id,
+                    'type': 'custom:multiple-entity-row',
+                    'name': attrs.get('sender_name', 'Unknown')|string|replace('{', '(')|replace('}', ')'),
+                    'state_color': false,
+                    'show_state': false,
+                    'entities': [
+                      {'entity': sensor.entity_id, 'attribute': 'last_message_formatted', 'name': time_ago},
+                      {'entity': sensor.entity_id, 'name': 'Hops'}
+                    ]
+                  }] %}
+                {% endif %}
+              {% endif %}
+            {% endfor %} {{ ns.entities }}
+        sort:
+          attribute: last_message_time
+          method: attribute
+          reverse: true
+        type: custom:auto-entities
+      conditions:
+      - condition: state
+        entity: input_select.meshcore_sort_by
+        state: Direct Links
+      type: conditional
+    grid_options:
+      columns: 24
+      rows: auto
+    type: vertical-stack
+  column_span: 2
+  type: grid
+title: Meshcore
+type: sections
